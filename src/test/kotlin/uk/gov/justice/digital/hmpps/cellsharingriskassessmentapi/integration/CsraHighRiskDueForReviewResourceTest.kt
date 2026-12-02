@@ -41,6 +41,7 @@ class CsraHighRiskDueForReviewResourceTest : SqsIntegrationTestBase() {
     interimResult: CsraResult? = null,
     finalResult: CsraResult? = null,
     finalResultDate: LocalDate? = null,
+    nextReviewDate: LocalDate? = null,
   ) = csraReviewRepository.saveAndFlush(
     CsraReviewEntity(
       prisonerNumber = prisonerNumber,
@@ -51,15 +52,15 @@ class CsraHighRiskDueForReviewResourceTest : SqsIntegrationTestBase() {
       interimResultDate = interimResult?.let { assessmentDate },
       finalResult = finalResult,
       finalResultDate = finalResultDate,
+      nextReviewDate = nextReviewDate,
       createdAt = LocalDateTime.parse("2026-01-02T09:00:00"),
       createdBy = "NQP56Y",
     ),
   ).also { refreshCurrentRating(it.prisonerNumber) }
 
   /**
-   * Sets the prisoner's next-review projection directly. This class tests the worklist read, not how the date
-   * is derived, so it overrides whatever the refresh produced — including for the interim-rated prisoners,
-   * whose date would in practice have been set by an earlier completed review.
+   * Sets the prisoner's next-review projection directly for worklist fixtures that do not exercise date
+   * derivation. The interim review fixture deliberately relies on the production refresh path.
    */
   private fun nextReview(review: CsraReviewEntity, prisonerNumber: String, date: LocalDate) {
     val row = csraNextReviewRepository.findByPrisonerNumber(prisonerNumber)
@@ -83,10 +84,12 @@ class CsraHighRiskDueForReviewResourceTest : SqsIntegrationTestBase() {
       LocalDate.parse("2026-07-14"),
     )
     // Included: high-general interim via a review -> "Last reviewed"
-    nextReview(
-      review("PN_HGIR", LocalDate.parse("2026-01-12"), type = CsraType.CSRA_REVIEW, interimResult = CsraResult.HIGH_GENERAL),
+    review(
       "PN_HGIR",
-      LocalDate.parse("2026-07-18"),
+      LocalDate.parse("2026-01-12"),
+      type = CsraType.CSRA_REVIEW,
+      interimResult = CsraResult.HIGH_GENERAL,
+      nextReviewDate = LocalDate.parse("2026-07-18"),
     )
     // Included: high-specific via an assessment
     nextReview(
@@ -190,6 +193,7 @@ class CsraHighRiskDueForReviewResourceTest : SqsIntegrationTestBase() {
       .jsonPath("$.content[2].provisional").isEqualTo(true)
       .jsonPath("$.content[2].ratingStage").isEqualTo("INTERIM")
       .jsonPath("$.content[2].lastRatingSource").isEqualTo("REVIEW")
+      .jsonPath("$.content[2].reviewDueBy").isEqualTo("2026-07-18")
       // PN_H — legacy high
       .jsonPath("$.content[6].ratingType").isEqualTo("HIGH")
       // dynamic filter types present across the establishment

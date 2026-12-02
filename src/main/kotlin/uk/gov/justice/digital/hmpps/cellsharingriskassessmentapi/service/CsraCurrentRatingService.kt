@@ -9,6 +9,7 @@ import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.CsraNextRev
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.CsraRatingSetReason
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.CsraReviewEntity
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.CsraReviewStatus
+import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.CsraType
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.nextReviewDateOrNomis
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.repository.CsraCurrentRatingRepository
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.repository.CsraNextReviewRepository
@@ -40,12 +41,16 @@ class CsraCurrentRatingService(
 ) {
   /**
    * Recomputes a prisoner's current rating from their latest rated, non-archived review (or clears it to
-   * "No rating" if none), and their next review date from their latest *final*-rated one. Call after a
-   * rating is saved, migrated or synchronised, or after reviews move between prisoner numbers.
+   * "No rating" if none), and their next review date from their latest final-rated review or interim-rated
+   * CSRA review. Assessment provisional ratings do not set a date. Call after a rating is saved, migrated
+   * or synchronised, or after reviews move between prisoner numbers.
    */
   fun refreshFromReviews(prisonerNumber: String, updatedBy: String? = null) {
     val ratedReviews = csraReviewRepository.findRatedReviews(prisonerNumber, CsraReviewStatus.ARCHIVED)
-    refreshNextReview(prisonerNumber, ratedReviews.firstOrNull { it.finalResult != null }, updatedBy)
+    val latestDateReview = ratedReviews.firstOrNull {
+      it.finalResult != null || (it.type == CsraType.CSRA_REVIEW && it.interimResult != null)
+    }
+    refreshNextReview(prisonerNumber, latestDateReview, updatedBy)
 
     val latestRated = ratedReviews.firstOrNull()
     if (latestRated == null) {
@@ -84,23 +89,22 @@ class CsraCurrentRatingService(
   }
 
   /**
-   * Sets the prisoner's next review date to the one their latest final-rated review set, or removes it when
-   * they have no such review.
+   * Sets the prisoner's next review date to the one their latest final-rated review or interim-rated CSRA
+   * review set, or removes it when they have no such review.
    *
-   * Only a final rating counts. An interim or provisional stage leaves the previous review's date standing
-   * until the new review is completed, as it always has; and a review superseded by a readmission no longer
-   * counts, so the old date goes once anything refreshes the prisoner rather than lingering on the
+   * Assessment provisional ratings have no date and do not count. A review superseded by a readmission no
+   * longer counts, so the old date goes once anything refreshes the prisoner rather than lingering on the
    * "high risk due for review" worklist against a new provisional rating. The row is left untouched when
    * nothing has changed, so a redelivered merge or move does not bump `updated_at`.
    */
-  private fun refreshNextReview(prisonerNumber: String, latestFinal: CsraReviewEntity?, updatedBy: String?) {
+  private fun refreshNextReview(prisonerNumber: String, latestDateReview: CsraReviewEntity?, updatedBy: String?) {
     val existing = csraNextReviewRepository.findByPrisonerNumber(prisonerNumber)
-    if (latestFinal == null) {
+    if (latestDateReview == null) {
       existing?.let { csraNextReviewRepository.delete(it) }
       return
     }
-    val reviewId = latestFinal.id!!
-    val date = latestFinal.nextReviewDateOrNomis { csraReviewNomisRepository.findByCsraReviewId(reviewId) }
+    val reviewId = latestDateReview.id!!
+    val date = latestDateReview.nextReviewDateOrNomis { csraReviewNomisRepository.findByCsraReviewId(reviewId) }
     if (existing != null && existing.setByReviewId == reviewId && existing.nextReviewDate == date) return
 
     val entity = existing ?: CsraNextReviewEntity(

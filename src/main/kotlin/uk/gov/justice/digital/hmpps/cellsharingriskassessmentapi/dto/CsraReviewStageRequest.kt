@@ -38,9 +38,8 @@ data class CsraReviewStageRequest(
   @field:NotNull
   val reviewReason: CsraReviewReason,
 
-  @param:Schema(description = "The name of who chaired the multidisciplinary meeting. Captured for every rating, including Standard risk.", example = "Sue Carter", requiredMode = Schema.RequiredMode.REQUIRED)
-  @field:NotBlank
-  val mdtChairName: String,
+  @param:Schema(description = "The name of who chaired the multidisciplinary meeting. Required when confirming a final rating; no chair is required for an interim rating.", example = "Sue Carter")
+  val mdtChairName: String? = null,
 
   @param:Schema(description = "Whether a multidisciplinary team has reviewed the prisoner's cell sharing risk. Asked by the NEW_OR_ADDITIONAL_INFORMATION and RECENT_CHANGE_IN_BEHAVIOUR_OR_THINKING reviews only, and must be true when their final rating is confirmed.")
   val mdtReviewed: Boolean? = null,
@@ -146,7 +145,7 @@ data class CsraReviewStageRequest(
   @field:Valid
   val vulnerabilities: List<CsraVulnerabilityDetail> = emptyList(),
 
-  @param:Schema(description = "When the prisoner's next review is due. Chosen by the reviewer rather than computed, unlike the assessment journey. Captured for high-risk ratings only and must be in the future.", example = "2027-07-03")
+  @param:Schema(description = "When the prisoner's next review is due. Required for interim ratings and chosen by the reviewer rather than computed. For final ratings, captured for high-risk ratings only. Must be in the future.", example = "2027-07-03")
   val nextReviewDate: LocalDate? = null,
 )
 

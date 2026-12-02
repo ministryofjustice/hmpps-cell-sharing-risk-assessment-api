@@ -32,6 +32,7 @@ import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.CsraType
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.repository.CsraAssessmentStageRepository
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.repository.CsraReviewRepository
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.resource.CsraMissingAnswerDetailException
+import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.resource.CsraNextReviewDateInvalidException
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.resource.CsraReviewAnswersIncompleteException
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.resource.CsraReviewNotCancellableException
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.resource.CsraReviewNotFoundException
@@ -62,8 +63,8 @@ import java.util.UUID
  *    type enforces what.
  * 2. **The next review date is chosen by the reviewer, not computed.** An assessment sets it to the final
  *    rating date plus twelve months. A review takes the date from the request, because the reviewer knows
- *    what interval this prisoner needs. Both stamp it on the review itself, and the prisoner's current date
- *    is derived from their latest completed review.
+ *    what interval this prisoner needs. Interim and final dates are stamped on the review itself, and the
+ *    prisoner's current date is derived from the latest date-setting review stage.
  *
  * Each review type asks its own questions ([CsraReviewQuestionSet]). A part-way save may leave any of them
  * unanswered; the final rating is accepted only once the type's questions are complete.
@@ -235,6 +236,16 @@ class CsraReviewWriteService(
     rejectIfReasonChanged(review, answers.reviewReason)
     if (stage == CsraAssessmentStage.FINAL) {
       validateFinalAnswers(answers, request.rating)
+      if (request.mdtChairName.isNullOrBlank()) {
+        throw ValidationException("mdtChairName is required for a final rating")
+      }
+    } else {
+      if (request.rating != CsraResult.HIGH_GENERAL) {
+        throw ValidationException("An interim review can only be rated HIGH_GENERAL")
+      }
+      if (request.nextReviewDate == null) {
+        throw CsraNextReviewDateInvalidException("nextReviewDate is required for an interim rating")
+      }
     }
     writeSupport.rejectIfNextReviewDateNotInFuture(request.nextReviewDate, LocalDate.now(clock))
     riskCategoryValidator.validate(request.rating, request.riskTo, request.vulnerabilities)
@@ -252,6 +263,7 @@ class CsraReviewWriteService(
       CsraAssessmentStage.INTERIM -> {
         review.interimResult = request.rating
         review.interimResultDate = today
+        review.nextReviewDate = request.nextReviewDate
       }
       CsraAssessmentStage.FINAL -> {
         review.finalResult = request.rating
@@ -374,6 +386,7 @@ class CsraReviewWriteService(
       assessmentComment = request.reviewComment
       mdtChairName = request.mdtChairName
       applyAnswers(request.toAnswers())
+      if (stage == CsraAssessmentStage.INTERIM) mdtReviewed = false
       riskTo.clear()
       riskTo.addAll(request.riskTo.map { CsraAssessmentStageRiskToEntity(stage = this, category = it.category, details = it.details) })
       vulnerabilities.clear()

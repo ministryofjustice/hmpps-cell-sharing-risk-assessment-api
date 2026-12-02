@@ -77,7 +77,7 @@ class CsraReviewAnswersResourceTest : SqsIntegrationTestBase() {
 
   private fun finalStage(review: CsraReviewDto) = review.stages.single { it.stage == CsraAssessmentStage.FINAL }
 
-  private fun confirm(prisoner: String, reviewId: UUID, stage: String, reason: String = "NEW_OR_ADDITIONAL_INFORMATION", rating: String = "STANDARD", nextReviewDate: String? = null) = webTestClient.put()
+  private fun confirm(prisoner: String, reviewId: UUID, stage: String, reason: String = "NEW_OR_ADDITIONAL_INFORMATION", rating: String = "STANDARD", nextReviewDate: String? = if (stage == "interim") "2024-06-01" else null) = webTestClient.put()
     .uri("/csra-review/prisoner/$prisoner/review/$reviewId/$stage")
     .headers(setAuthorisation(roles = writeRole))
     .contentType(MediaType.APPLICATION_JSON)
