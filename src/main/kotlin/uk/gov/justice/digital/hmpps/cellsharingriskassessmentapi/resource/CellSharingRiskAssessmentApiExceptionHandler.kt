@@ -124,6 +124,18 @@ class CellSharingRiskAssessmentApiExceptionHandler {
       ),
     ).also { log.info("CSRA review is no longer writable: {}", e.message) }
 
+  @ExceptionHandler(CsraReviewAlreadyFinalizedException::class)
+  fun handleCsraReviewAlreadyFinalizedException(e: CsraReviewAlreadyFinalizedException): ResponseEntity<ErrorResponse> = ResponseEntity
+    .status(CONFLICT)
+    .body(
+      ErrorResponse(
+        status = CONFLICT,
+        errorCode = ErrorCode.CsraReviewAlreadyFinalized.name,
+        userMessage = "Conflict: ${e.message}",
+        developerMessage = e.message,
+      ),
+    ).also { log.info("CSRA review already has a final rating: {}", e.message) }
+
   @ExceptionHandler(CsraAssessmentNotCancellableException::class)
   fun handleCsraAssessmentNotCancellableException(e: CsraAssessmentNotCancellableException): ResponseEntity<ErrorResponse> = ResponseEntity
     .status(CONFLICT)
@@ -253,6 +265,8 @@ class CsraAssessmentInProgressException(prisonerNumber: String) : Exception("An 
 class CsraAssessmentNotCancellableException(id: String, reason: String) : Exception("CSRA assessment $id $reason and cannot be cancelled")
 
 class CsraReviewNotCancellableException(id: String, reason: String) : Exception("CSRA review $id $reason and cannot be cancelled")
+
+class CsraReviewAlreadyFinalizedException(id: String) : Exception("CSRA review $id already has a final rating and cannot accept an interim rating")
 
 /**
  * A write against a CSRA that a prisoner movement has already closed or archived (R-03), or an initial

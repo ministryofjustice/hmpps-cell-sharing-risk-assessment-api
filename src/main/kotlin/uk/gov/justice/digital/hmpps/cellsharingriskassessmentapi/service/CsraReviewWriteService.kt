@@ -33,6 +33,7 @@ import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.repository.
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.repository.CsraReviewRepository
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.resource.CsraMissingAnswerDetailException
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.resource.CsraNextReviewDateInvalidException
+import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.resource.CsraReviewAlreadyFinalizedException
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.resource.CsraReviewAnswersIncompleteException
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.resource.CsraReviewNotCancellableException
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.resource.CsraReviewNotFoundException
@@ -230,6 +231,9 @@ class CsraReviewWriteService(
     writeSupport.rejectIfPrisonNotActive(request.prisonId)
     val review = loadReview(prisonerNumber, reviewId)
     writeSupport.rejectIfNotWritable(review)
+    if (stage == CsraAssessmentStage.INTERIM && review.finalResult != null) {
+      throw CsraReviewAlreadyFinalizedException(review.id.toString())
+    }
     val answers = request.toAnswers()
     validateAnswerDetail(answers)
     validateEvidenceSources(answers.evidenceSources)

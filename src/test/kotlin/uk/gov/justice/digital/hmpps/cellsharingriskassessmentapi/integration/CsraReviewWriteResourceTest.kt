@@ -385,6 +385,50 @@ class CsraReviewWriteResourceTest : SqsIntegrationTestBase() {
   }
 
   @Test
+  fun `an interim submission after finalisation is rejected without changing rating answers or date`() {
+    val prisoner = "R5562RR"
+    val reviewId = start(prisoner).reviewId
+    val finalDate = LocalDate.parse("2024-03-01")
+
+    submit(
+      prisoner,
+      reviewId,
+      "interim",
+      stageBody(rating = "HIGH_GENERAL", comment = "Original interim comment.", nextReviewDate = "2024-02-01"),
+    )
+      .expectStatus().isOk
+    submit(prisoner, reviewId, "final", stageBody(rating = "HIGH_GENERAL", nextReviewDate = finalDate.toString()))
+      .expectStatus().isOk
+    getDomainEvents(2)
+    val ratingBefore = csraCurrentRatingRepository.findByPrisonerNumber(prisoner)!!
+    val nextReviewBefore = csraNextReviewRepository.findByPrisonerNumber(prisoner)!!
+
+    submit(
+      prisoner,
+      reviewId,
+      "interim",
+      stageBody(rating = "HIGH_GENERAL", comment = "Changed interim comment.", chair = null, nextReviewDate = "2024-06-01"),
+    )
+      .expectStatus().isEqualTo(409)
+      .expectBody()
+      .jsonPath("$.errorCode").isEqualTo("CsraReviewAlreadyFinalized")
+
+    val ratingAfter = csraCurrentRatingRepository.findByPrisonerNumber(prisoner)!!
+    val nextReviewAfter = csraNextReviewRepository.findByPrisonerNumber(prisoner)!!
+    assertThat(ratingAfter.rating).isEqualTo(ratingBefore.rating)
+    assertThat(ratingAfter.ratingStage).isEqualTo(ratingBefore.ratingStage)
+    assertThat(ratingAfter.setByReviewId).isEqualTo(reviewId)
+    assertThat(nextReviewAfter.setByReviewId).isEqualTo(nextReviewBefore.setByReviewId)
+    assertThat(nextReviewAfter.nextReviewDate).isEqualTo(finalDate)
+    assertThat(review(reviewId).interimResult).isEqualTo(CsraResult.HIGH_GENERAL)
+    assertThat(review(reviewId).nextReviewDate).isEqualTo(finalDate)
+    val interimStage = csraAssessmentStageRepository.findByCsraReviewIdAndStage(reviewId, CsraAssessmentStage.INTERIM)!!
+    assertThat(interimStage.assessmentComment).isEqualTo("Original interim comment.")
+    assertThat(interimStage.mdtReviewed).isFalse()
+    assertThat(getNumberOfMessagesCurrentlyOnQueue()).isZero()
+  }
+
+  @Test
   fun `rejects a next review date that is not in the future`() {
     val prisoner = "R9999RR"
     val reviewId = start(prisoner).reviewId
