@@ -257,7 +257,8 @@ class CsraReviewQuestionSetResourceTest : SqsIntegrationTestBase() {
         "prisonId": "LEI",
         "reviewComment": "Interim rating until the multidisciplinary team meets.",
         "reviewReason": "NEW_OR_ADDITIONAL_INFORMATION",
-        "mdtChairName": "Sue Carter"
+        "mdtChairName": null,
+        "nextReviewDate": "2024-06-01"
       }
       """.trimIndent(),
     ).expectStatus().isOk

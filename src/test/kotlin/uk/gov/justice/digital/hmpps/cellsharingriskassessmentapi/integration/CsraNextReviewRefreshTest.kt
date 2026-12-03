@@ -46,6 +46,7 @@ class CsraNextReviewRefreshTest : SqsIntegrationTestBase() {
   private fun review(
     prisonerNumber: String = PRISONER_A,
     assessmentDate: String,
+    type: CsraType = CsraType.CSRA_REVIEW,
     finalResult: CsraResult? = null,
     interimResult: CsraResult? = null,
     nextReviewDate: String? = null,
@@ -56,7 +57,7 @@ class CsraNextReviewRefreshTest : SqsIntegrationTestBase() {
       prisonerNumber = prisonerNumber,
       prisonId = "LEI",
       assessmentDate = LocalDate.parse(assessmentDate),
-      type = CsraType.CSRA_REVIEW,
+      type = type,
       interimResult = interimResult,
       interimResultDate = interimResult?.let { LocalDate.parse(assessmentDate) },
       finalResult = finalResult,
@@ -85,15 +86,49 @@ class CsraNextReviewRefreshTest : SqsIntegrationTestBase() {
     }
 
     @Test
-    fun `an interim rating leaves the previous completed review's date standing`() {
-      val completed = review(assessmentDate = "2024-01-01", finalResult = CsraResult.HIGH_GENERAL, nextReviewDate = "2025-01-01")
-      review(assessmentDate = "2024-12-20", interimResult = CsraResult.STANDARD)
+    fun `an interim review rating sets its own next review date`() {
+      val interim = review(
+        assessmentDate = "2024-12-20",
+        interimResult = CsraResult.HIGH_GENERAL,
+        nextReviewDate = "2025-06-20",
+      )
 
       refreshCurrentRating(PRISONER_A)
 
-      assertThat(csraCurrentRatingRepository.findByPrisonerNumber(PRISONER_A)!!.rating).isEqualTo(CsraResult.STANDARD)
+      assertThat(csraCurrentRatingRepository.findByPrisonerNumber(PRISONER_A)!!.rating).isEqualTo(CsraResult.HIGH_GENERAL)
+      assertThat(nextReview()!!.setByReviewId).isEqualTo(interim.id)
+      assertThat(nextReview()!!.nextReviewDate).isEqualTo(LocalDate.parse("2025-06-20"))
+    }
+
+    @Test
+    fun `an assessment provisional rating does not set a next review date`() {
+      val completed = review(assessmentDate = "2024-01-01", finalResult = CsraResult.HIGH_GENERAL, nextReviewDate = "2025-01-01")
+      review(
+        assessmentDate = "2024-12-20",
+        type = CsraType.CSRA_INITIAL_ASSESSMENT,
+        interimResult = CsraResult.HIGH_GENERAL,
+      )
+
+      refreshCurrentRating(PRISONER_A)
+
       assertThat(nextReview()!!.setByReviewId).isEqualTo(completed.id)
       assertThat(nextReview()!!.nextReviewDate).isEqualTo(LocalDate.parse("2025-01-01"))
+    }
+
+    @Test
+    fun `a closed interim review still sets the rating and next review date`() {
+      val interim = review(
+        assessmentDate = "2024-12-20",
+        interimResult = CsraResult.HIGH_GENERAL,
+        nextReviewDate = "2025-06-20",
+        status = CsraReviewStatus.CLOSED,
+      )
+
+      refreshCurrentRating(PRISONER_A)
+
+      assertThat(csraCurrentRatingRepository.findByPrisonerNumber(PRISONER_A)!!.rating).isEqualTo(CsraResult.HIGH_GENERAL)
+      assertThat(nextReview()!!.setByReviewId).isEqualTo(interim.id)
+      assertThat(nextReview()!!.nextReviewDate).isEqualTo(LocalDate.parse("2025-06-20"))
     }
 
     @Test
@@ -127,7 +162,11 @@ class CsraNextReviewRefreshTest : SqsIntegrationTestBase() {
       csraReviewRepository.saveAllAndFlush(
         csraReviewRepository.findAllByPrisonerNumber(PRISONER_A).onEach { it.supersededAt = LocalDateTime.parse("2025-03-01T09:00:00") },
       )
-      review(assessmentDate = "2025-03-02", interimResult = CsraResult.HIGH_GENERAL)
+      review(
+        assessmentDate = "2025-03-02",
+        type = CsraType.CSRA_INITIAL_ASSESSMENT,
+        interimResult = CsraResult.HIGH_GENERAL,
+      )
       refreshCurrentRating(PRISONER_A)
 
       assertThat(nextReview()).isNull()
@@ -220,6 +259,22 @@ class CsraNextReviewRefreshTest : SqsIntegrationTestBase() {
       move(moved, to = PRISONER_B)
 
       assertThat(nextReview(PRISONER_A)).isNull()
+      assertThat(nextReview(PRISONER_B)!!.nextReviewDate).isEqualTo(LocalDate.parse("2025-07-01"))
+    }
+
+    @Test
+    fun `a closed interim review moved to B keeps its current rating and next review date`() {
+      val interim = review(
+        assessmentDate = "2025-01-01",
+        interimResult = CsraResult.HIGH_GENERAL,
+        nextReviewDate = "2025-07-01",
+        status = CsraReviewStatus.CLOSED,
+      )
+
+      move(interim, to = PRISONER_B)
+
+      assertThat(csraCurrentRatingRepository.findByPrisonerNumber(PRISONER_B)!!.rating).isEqualTo(CsraResult.HIGH_GENERAL)
+      assertThat(nextReview(PRISONER_B)!!.setByReviewId).isEqualTo(interim.id)
       assertThat(nextReview(PRISONER_B)!!.nextReviewDate).isEqualTo(LocalDate.parse("2025-07-01"))
     }
   }

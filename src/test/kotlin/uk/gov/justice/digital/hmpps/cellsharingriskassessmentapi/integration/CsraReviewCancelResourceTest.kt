@@ -75,7 +75,8 @@ class CsraReviewCancelResourceTest : SqsIntegrationTestBase() {
         "reviewComment": "Reviewed.",
         "reviewReason": "$reason",
         "mdtChairName": "Sue Carter",
-        "evidenceSources": [{"source":"OASYS"}]
+        "evidenceSources": [{"source":"OASYS"}],
+        "nextReviewDate": "2024-06-01"
         ${ReviewAnswersFixture.completeAnswerFields(reason)}
       }
       """.trimIndent(),

@@ -146,14 +146,15 @@ class CsraConcurrentWriteTest : SqsIntegrationTestBase() {
     .bodyValue(
       """
       {
-        "rating": "STANDARD",
+        "rating": "HIGH_GENERAL",
         "prisonId": "LEI",
         "reviewComment": "Reviewed.",
         "reviewReason": "RECENT_CHANGE_IN_BEHAVIOUR_OR_THINKING",
-        "mdtChairName": "Sue Carter",
+        "mdtChairName": null,
         "evidenceSources": [{"source":"OASYS"}],
         "riskTo": [],
-        "vulnerabilities": []
+        "vulnerabilities": [],
+        "nextReviewDate": "2024-06-01"
       }
       """.trimIndent(),
     )

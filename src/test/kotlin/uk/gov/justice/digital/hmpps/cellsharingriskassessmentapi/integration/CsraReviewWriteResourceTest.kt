@@ -76,7 +76,7 @@ class CsraReviewWriteResourceTest : SqsIntegrationTestBase() {
     comment: String = "Reviewed. No further concerns.",
     prisonId: String = "LEI",
     reason: String = "RECENT_CHANGE_IN_BEHAVIOUR_OR_THINKING",
-    chair: String = "Sue Carter",
+    chair: String? = "Sue Carter",
     evidenceSources: String = """[{"source":"OASYS"}]""",
     answers: Map<String, Any?> = emptyMap(),
     riskTo: String = "[]",
@@ -88,7 +88,7 @@ class CsraReviewWriteResourceTest : SqsIntegrationTestBase() {
       "prisonId": "$prisonId",
       "reviewComment": "$comment",
       "reviewReason": "$reason",
-      "mdtChairName": "$chair",
+      "mdtChairName": ${chair?.let { "\"$it\"" } ?: "null"},
       "evidenceSources": $evidenceSources
       ${ReviewAnswersFixture.completeAnswerFields(reason, answers)},
       "riskTo": $riskTo,
@@ -236,18 +236,66 @@ class CsraReviewWriteResourceTest : SqsIntegrationTestBase() {
     val prisoner = "R5555RR"
     val reviewId = start(prisoner).reviewId
 
-    submit(prisoner, reviewId, "interim")
+    submit(prisoner, reviewId, "interim", stageBody(rating = "HIGH_GENERAL", chair = null, nextReviewDate = "2024-06-01"))
       .expectStatus().isOk
       .expectBody()
-      .jsonPath("$.rating").isEqualTo("STANDARD")
+      .jsonPath("$.rating").isEqualTo("HIGH_GENERAL")
       .jsonPath("$.provisional").isEqualTo(true)
       .jsonPath("$.ratingStage").isEqualTo("INTERIM")
+      .jsonPath("$.nextReviewDate").isEqualTo("2024-06-01")
 
     val entity = review(reviewId)
-    assertThat(entity.interimResult).isEqualTo(CsraResult.STANDARD)
+    assertThat(entity.interimResult).isEqualTo(CsraResult.HIGH_GENERAL)
     assertThat(entity.finalResult).isNull()
+    assertThat(entity.nextReviewDate).isEqualTo(LocalDate.parse("2024-06-01"))
     assertThat(entity.status).isEqualTo(CsraReviewStatus.IN_PROGRESS)
-    assertThat(csraAssessmentStageRepository.findByCsraReviewIdAndStage(reviewId, CsraAssessmentStage.INTERIM)).isNotNull
+    val stage = csraAssessmentStageRepository.findByCsraReviewIdAndStage(reviewId, CsraAssessmentStage.INTERIM)!!
+    assertThat(stage.mdtChairName).isNull()
+    assertThat(stage.mdtReviewed).isFalse()
+    assertThat(csraNextReviewRepository.findByPrisonerNumber(prisoner)!!.nextReviewDate)
+      .isEqualTo(LocalDate.parse("2024-06-01"))
+  }
+
+  @ParameterizedTest
+  @CsvSource("STANDARD", "HIGH_SPECIFIC")
+  fun `an interim stage only accepts high risk general`(rating: String) {
+    val prisoner = if (rating == "STANDARD") "R5556RR" else "R5557RR"
+    val reviewId = start(prisoner).reviewId
+
+    submit(prisoner, reviewId, "interim", stageBody(rating = rating, nextReviewDate = "2024-06-01"))
+      .expectStatus().isBadRequest
+  }
+
+  @Test
+  fun `an interim stage requires a next review date`() {
+    val prisoner = "R5558RR"
+    val reviewId = start(prisoner).reviewId
+
+    submit(prisoner, reviewId, "interim", stageBody(rating = "HIGH_GENERAL"))
+      .expectStatus().isBadRequest
+      .expectBody()
+      .jsonPath("$.errorCode").isEqualTo("NextReviewDateInvalid")
+  }
+
+  @ParameterizedTest
+  @CsvSource("2023-12-05", "2023-12-04")
+  fun `an interim stage rejects a next review date that is today or in the past`(date: String) {
+    val prisoner = if (date == "2023-12-05") "R5559RR" else "R5560RR"
+    val reviewId = start(prisoner).reviewId
+
+    submit(prisoner, reviewId, "interim", stageBody(rating = "HIGH_GENERAL", nextReviewDate = date))
+      .expectStatus().isBadRequest
+      .expectBody()
+      .jsonPath("$.errorCode").isEqualTo("NextReviewDateInvalid")
+  }
+
+  @Test
+  fun `a final stage still requires an MDT chair name`() {
+    val prisoner = "R5561RR"
+    val reviewId = start(prisoner).reviewId
+
+    submit(prisoner, reviewId, "final", stageBody(chair = null))
+      .expectStatus().isBadRequest
   }
 
   @Test
@@ -299,6 +347,8 @@ class CsraReviewWriteResourceTest : SqsIntegrationTestBase() {
 
     // The clock is fixed at 2023-12-05. The assessment journey would compute 2024-12-05; the review takes
     // whatever the reviewer chose, which is the whole point of the divergence.
+    submit(prisoner, reviewId, "interim", stageBody(rating = "HIGH_GENERAL", nextReviewDate = "2024-02-01"))
+      .expectStatus().isOk
     submit(
       prisoner,
       reviewId,
@@ -325,11 +375,57 @@ class CsraReviewWriteResourceTest : SqsIntegrationTestBase() {
     val prisoner = "R8888RR"
     val reviewId = start(prisoner).reviewId
 
-    submit(prisoner, reviewId, "final", stageBody(nextReviewDate = "2024-03-01"))
+    submit(prisoner, reviewId, "interim", stageBody(rating = "HIGH_GENERAL", nextReviewDate = "2024-02-01"))
+      .expectStatus().isOk
+    submit(prisoner, reviewId, "final")
       .expectStatus().isOk
 
     assertThat(review(reviewId).nextReviewDate).isNull()
     assertThat(csraNextReviewRepository.findByPrisonerNumber(prisoner)!!.nextReviewDate).isNull()
+  }
+
+  @Test
+  fun `an interim submission after finalisation is rejected without changing rating answers or date`() {
+    val prisoner = "R5562RR"
+    val reviewId = start(prisoner).reviewId
+    val finalDate = LocalDate.parse("2024-03-01")
+
+    submit(
+      prisoner,
+      reviewId,
+      "interim",
+      stageBody(rating = "HIGH_GENERAL", comment = "Original interim comment.", nextReviewDate = "2024-02-01"),
+    )
+      .expectStatus().isOk
+    submit(prisoner, reviewId, "final", stageBody(rating = "HIGH_GENERAL", nextReviewDate = finalDate.toString()))
+      .expectStatus().isOk
+    getDomainEvents(2)
+    val ratingBefore = csraCurrentRatingRepository.findByPrisonerNumber(prisoner)!!
+    val nextReviewBefore = csraNextReviewRepository.findByPrisonerNumber(prisoner)!!
+
+    submit(
+      prisoner,
+      reviewId,
+      "interim",
+      stageBody(rating = "HIGH_GENERAL", comment = "Changed interim comment.", chair = null, nextReviewDate = "2024-06-01"),
+    )
+      .expectStatus().isEqualTo(409)
+      .expectBody()
+      .jsonPath("$.errorCode").isEqualTo("CsraReviewAlreadyFinalized")
+
+    val ratingAfter = csraCurrentRatingRepository.findByPrisonerNumber(prisoner)!!
+    val nextReviewAfter = csraNextReviewRepository.findByPrisonerNumber(prisoner)!!
+    assertThat(ratingAfter.rating).isEqualTo(ratingBefore.rating)
+    assertThat(ratingAfter.ratingStage).isEqualTo(ratingBefore.ratingStage)
+    assertThat(ratingAfter.setByReviewId).isEqualTo(reviewId)
+    assertThat(nextReviewAfter.setByReviewId).isEqualTo(nextReviewBefore.setByReviewId)
+    assertThat(nextReviewAfter.nextReviewDate).isEqualTo(finalDate)
+    assertThat(review(reviewId).interimResult).isEqualTo(CsraResult.HIGH_GENERAL)
+    assertThat(review(reviewId).nextReviewDate).isEqualTo(finalDate)
+    val interimStage = csraAssessmentStageRepository.findByCsraReviewIdAndStage(reviewId, CsraAssessmentStage.INTERIM)!!
+    assertThat(interimStage.assessmentComment).isEqualTo("Original interim comment.")
+    assertThat(interimStage.mdtReviewed).isFalse()
+    assertThat(getNumberOfMessagesCurrentlyOnQueue()).isZero()
   }
 
   @Test
@@ -349,7 +445,7 @@ class CsraReviewWriteResourceTest : SqsIntegrationTestBase() {
     val prisoner = "RD111RR"
     val reviewId = start(prisoner).reviewId
 
-    submit(prisoner, reviewId, "interim", stageBody(reason = "NEW_OR_ADDITIONAL_INFORMATION", answers = mapOf("offenceMurderManslaughter" to true)))
+    submit(prisoner, reviewId, "interim", stageBody(rating = "HIGH_GENERAL", reason = "NEW_OR_ADDITIONAL_INFORMATION", answers = mapOf("offenceMurderManslaughter" to true), nextReviewDate = "2024-06-01"))
       .expectStatus().isBadRequest
       .expectBody()
       .jsonPath("$.errorCode").isEqualTo("MissingAnswerDetail")
@@ -361,7 +457,7 @@ class CsraReviewWriteResourceTest : SqsIntegrationTestBase() {
     val prisoner = "RD222RR"
     val reviewId = start(prisoner).reviewId
 
-    submit(prisoner, reviewId, "interim", stageBody(evidenceSources = """[{"source":"OTHER"}]"""))
+    submit(prisoner, reviewId, "interim", stageBody(rating = "HIGH_GENERAL", evidenceSources = """[{"source":"OTHER"}]""", nextReviewDate = "2024-06-01"))
       .expectStatus().isBadRequest
       .expectBody()
       .jsonPath("$.errorCode").isEqualTo("MissingAnswerDetail")
@@ -462,7 +558,7 @@ class CsraReviewWriteResourceTest : SqsIntegrationTestBase() {
     // Starting a review records no rating, so there is nothing for a consumer to see yet.
     assertThat(getDomainEvents(0)).isEmpty()
 
-    submit(prisoner, reviewId, "interim").expectStatus().isOk
+    submit(prisoner, reviewId, "interim", stageBody(rating = "HIGH_GENERAL", nextReviewDate = "2024-06-01")).expectStatus().isOk
     submit(prisoner, reviewId, "final").expectStatus().isOk
 
     assertThat(getDomainEvents(2).map { it.eventType })

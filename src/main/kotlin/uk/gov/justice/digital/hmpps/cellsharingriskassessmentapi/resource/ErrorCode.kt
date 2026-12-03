@@ -22,4 +22,5 @@ enum class ErrorCode(val errorCode: Int) {
   ConcurrentUpdate(113),
   ReviewAnswersIncomplete(114),
   CsraReviewNotCancellable(115),
+  CsraReviewAlreadyFinalized(116),
 }
