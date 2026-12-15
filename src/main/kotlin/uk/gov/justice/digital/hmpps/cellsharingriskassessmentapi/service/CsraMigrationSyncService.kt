@@ -127,6 +127,15 @@ class CsraMigrationSyncService(
     // Recompute the prisoner's current rating and next review date from the remaining reviews.
     csraCurrentRatingService.refreshFromReviews(prisonerNumber)
 
+    // Announce the change so DPS consumers stay current. Stamped NOMIS so the sync service knows this is
+    // the echo of its own write and must not push it back to NOMIS. Unrated reviews publish nothing.
+    eventPublishAndAuditService.publishEvent(
+      eventType = CSRADomainEventType.CSRA_DELETED,
+      csraReview = review.toDto(),
+      auditData = review.toDto(),
+      source = InformationSource.NOMIS,
+    )
+
     log.info("Deleted CSRA review {} for {}", csraReviewId, prisonerNumber)
     telemetryClient.trackEvent(
       "csra-deleted",

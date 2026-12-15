@@ -19,6 +19,7 @@ import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.CsraReviewS
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.repository.CsraNextReviewRepository
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.repository.CsraReviewNomisRepository
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.repository.CsraReviewRepository
+import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.service.InformationSource
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -517,7 +518,7 @@ class CsraNomisSyncResourceTest : SqsIntegrationTestBase() {
       delete("A2222DD", migrated.single().id).expectStatus().isNoContent
 
       assertThat(csraReviewRepository.findAllByPrisonerNumber("A2222DD")).isEmpty()
-      webTestClient.get().uri("/csra-review/prisoner/D2222DD/current-rating")
+      webTestClient.get().uri("/csra-review/prisoner/A2222DD/current-rating")
         .headers(setAuthorisation(roles = listOf("ROLE_CSRA_REVIEW__R")))
         .exchange()
         .expectStatus().isOk
@@ -525,13 +526,28 @@ class CsraNomisSyncResourceTest : SqsIntegrationTestBase() {
         .jsonPath("$.rating").doesNotExist()
         .jsonPath("$.status").isEqualTo("NO_RATING")
 
-      webTestClient.get().uri("/csra-review/prisoner/D2222DD/current-rating-summary")
+      webTestClient.get().uri("/csra-review/prisoner/A2222DD/current-rating-summary")
         .headers(setAuthorisation(roles = listOf("ROLE_CSRA_REVIEW__R")))
         .exchange()
         .expectStatus().isOk
         .expectBody()
         .jsonPath("$.rating").doesNotExist()
         .jsonPath("$.status").isEqualTo("NO_RATING")
+    }
+
+    @Test
+    fun `publishes a deleted domain event for the review, sourced from NOMIS`() {
+      val migrated = migrate("A6666DD", reviewJson(60, 1))
+      assertThat(getNumberOfMessagesCurrentlyOnQueue()).isZero()
+
+      delete("A6666DD", migrated.single().id).expectStatus().isNoContent
+
+      val event = getDomainEvents(1).single()
+      assertThat(event.eventType).isEqualTo("cell.sharing.risk.assessment.deleted")
+      assertThat(event.description).isEqualTo("A cell sharing risk assessment has been deleted")
+      assertThat(event.additionalInformation!!.id).isEqualTo(migrated.single().id)
+      assertThat(event.additionalInformation.nomsNumber).isEqualTo("A6666DD")
+      assertThat(event.additionalInformation.source).isEqualTo(InformationSource.NOMIS)
     }
 
     @Test
