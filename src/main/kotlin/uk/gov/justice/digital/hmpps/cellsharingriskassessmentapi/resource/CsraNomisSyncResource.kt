@@ -34,22 +34,25 @@ import java.util.UUID
 @RequestMapping("/nomis-sync", produces = [MediaType.APPLICATION_JSON_VALUE])
 @Tag(name = "NOMIS Migration & Sync", description = "Endpoints for migrating and synchronising CSRA data from NOMIS")
 @PreAuthorize("hasRole('ROLE_PRISONER_CSRA__SYNC__RW')")
-@ApiResponses(value = [
-  ApiResponse(
-    responseCode = "400",
-    description = "Invalid request",
-    content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
-  ),
-  ApiResponse(
-    responseCode = "401",
-    description = "Unauthorized to access this endpoint",
-    content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
-  ),
-  ApiResponse(
-    responseCode = "403",
-    description = "Missing required role. Requires the PRISONER_CSRA__SYNC__RW role",
-    content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
-  ),])
+@ApiResponses(
+  value = [
+    ApiResponse(
+      responseCode = "400",
+      description = "Invalid request",
+      content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
+    ),
+    ApiResponse(
+      responseCode = "401",
+      description = "Unauthorized to access this endpoint",
+      content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
+    ),
+    ApiResponse(
+      responseCode = "403",
+      description = "Missing required role. Requires the PRISONER_CSRA__SYNC__RW role",
+      content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
+    ),
+  ],
+)
 class CsraNomisSyncResource(
   private val csraMigrationSyncService: CsraMigrationSyncService,
   private val csraMoveService: CsraMoveService,
