@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
+import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -11,6 +12,7 @@ import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.validation.annotation.Validated
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
@@ -32,6 +34,22 @@ import java.util.UUID
 @RequestMapping("/nomis-sync", produces = [MediaType.APPLICATION_JSON_VALUE])
 @Tag(name = "NOMIS Migration & Sync", description = "Endpoints for migrating and synchronising CSRA data from NOMIS")
 @PreAuthorize("hasRole('ROLE_PRISONER_CSRA__SYNC__RW')")
+@ApiResponses(value = [
+  ApiResponse(
+    responseCode = "400",
+    description = "Invalid request",
+    content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
+  ),
+  ApiResponse(
+    responseCode = "401",
+    description = "Unauthorized to access this endpoint",
+    content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
+  ),
+  ApiResponse(
+    responseCode = "403",
+    description = "Missing required role. Requires the PRISONER_CSRA__SYNC__RW role",
+    content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
+  ),])
 class CsraNomisSyncResource(
   private val csraMigrationSyncService: CsraMigrationSyncService,
   private val csraMoveService: CsraMoveService,
@@ -44,21 +62,6 @@ class CsraNomisSyncResource(
     description = "Receives all of a prisoner's CSRA reviews from NOMIS and returns the assigned CSRA ids. Requires role PRISONER_CSRA__SYNC__RW.",
     responses = [
       ApiResponse(responseCode = "201", description = "CSRA reviews migrated"),
-      ApiResponse(
-        responseCode = "400",
-        description = "Invalid request",
-        content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
-      ),
-      ApiResponse(
-        responseCode = "401",
-        description = "Unauthorized to access this endpoint",
-        content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
-      ),
-      ApiResponse(
-        responseCode = "403",
-        description = "Missing required role. Requires the PRISONER_CSRA__SYNC__RW role",
-        content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
-      ),
       ApiResponse(
         responseCode = "409",
         description = "ConcurrentUpdate: a DPS user or event changed one of the prisoner's reviews at the same time - retry the migration",
@@ -79,21 +82,6 @@ class CsraNomisSyncResource(
     responses = [
       ApiResponse(responseCode = "200", description = "CSRA review updated"),
       ApiResponse(responseCode = "201", description = "CSRA review created"),
-      ApiResponse(
-        responseCode = "400",
-        description = "Invalid request",
-        content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
-      ),
-      ApiResponse(
-        responseCode = "401",
-        description = "Unauthorized to access this endpoint",
-        content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
-      ),
-      ApiResponse(
-        responseCode = "403",
-        description = "Missing required role. Requires the PRISONER_CSRA__SYNC__RW role",
-        content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
-      ),
       ApiResponse(
         responseCode = "409",
         description = "CsraReviewNotWritable: the review has been closed or archived by a prisoner movement and can no longer be updated. " +
@@ -117,16 +105,6 @@ class CsraNomisSyncResource(
     responses = [
       ApiResponse(responseCode = "200", description = "CSRA reviews moved"),
       ApiResponse(
-        responseCode = "401",
-        description = "Unauthorized to access this endpoint",
-        content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
-      ),
-      ApiResponse(
-        responseCode = "403",
-        description = "Missing required role. Requires the PRISONER_CSRA__SYNC__RW role",
-        content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
-      ),
-      ApiResponse(
         responseCode = "409",
         description = "ConcurrentUpdate: a DPS user or event changed one of the reviews at the same time - retry the move, which skips reviews already moved",
         content = [Content(mediaType = "application/json", schema = Schema(implementation = ErrorResponse::class))],
@@ -143,5 +121,23 @@ class CsraNomisSyncResource(
     reviewIds: List<UUID>,
   ) {
     csraMoveService.handleBookingMoved(reviewIds, fromPrisonerNumber, toPrisonerNumber)
+  }
+
+  @DeleteMapping("/{prisonerNumber}/{csraReviewId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  @Operation(
+    summary = "Delete a CSRA review",
+    description = "Deletes a CSRA review. Used to implement the booking.deleted event. Requires role PRISONER_CSRA__SYNC__RW.",
+    responses = [
+      ApiResponse(responseCode = "204", description = "CSRA review deleted"),
+    ],
+  )
+  fun delete(
+    @Schema(description = "The prisoner number (NOMIS offender number)", example = "A1234BC", required = true)
+    @PathVariable prisonerNumber: String,
+    @Schema(description = "The DPS id of the review to delete", example = "8f5c2f4e-1c6b-4f5a-9c1e-2b3a4d5e6f7a", required = true)
+    @PathVariable csraReviewId: String,
+  ) {
+    csraMigrationSyncService.delete(prisonerNumber, csraReviewId)
   }
 }
