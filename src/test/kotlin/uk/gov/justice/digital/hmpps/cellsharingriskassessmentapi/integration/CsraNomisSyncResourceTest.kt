@@ -15,9 +15,11 @@ import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.dto.migration.C
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.dto.migration.CsraStatus
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.dto.migration.SyncResult
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.CsraResult
+import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.CsraReviewStatus
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.repository.CsraNextReviewRepository
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.repository.CsraReviewNomisRepository
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.repository.CsraReviewRepository
+import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.service.InformationSource
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -472,6 +474,116 @@ class CsraNomisSyncResourceTest : SqsIntegrationTestBase() {
         .expectStatus().isOk
         .expectBody()
         .jsonPath("$.rating").isEqualTo("HIGH_GENERAL")
+    }
+  }
+
+  @Nested
+  inner class Delete {
+    private fun migrate(prisonerNumber: String, vararg reviews: String): List<CsraMigrationResponse> = webTestClient.post().uri("/nomis-sync/migrate/$prisonerNumber")
+      .headers(setAuthorisation(roles = syncRole))
+      .contentType(MediaType.APPLICATION_JSON)
+      .body(BodyInserters.fromValue(reviews.joinToString(prefix = "[", postfix = "]")))
+      .exchange()
+      .expectStatus().isCreated
+      .expectBody<List<CsraMigrationResponse>>()
+      .returnResult().responseBody!!
+
+    private fun delete(prisonerNumber: String, id: Any, roles: List<String> = syncRole) = webTestClient.delete().uri("/nomis-sync/$prisonerNumber/$id")
+      .headers(setAuthorisation(roles = roles))
+      .exchange()
+
+    @Test
+    fun `deletes the review and its NOMIS data, and recomputes the next review date from the remaining reviews`() {
+      val migrated = migrate(
+        "A1111DD",
+        reviewJson(10, 1, "2026-05-01", assessmentDate = "2025-11-01"),
+        reviewJson(10, 2, "2026-05-02", assessmentDate = "2025-11-02"),
+      )
+      assertThat(csraNextReviewRepository.findByPrisonerNumber("A1111DD")!!.setByReviewId).isEqualTo(migrated[1].id)
+
+      delete("A1111DD", migrated[1].id).expectStatus().isNoContent
+
+      assertThat(csraReviewRepository.findById(migrated[1].id)).isEmpty
+      assertThat(csraReviewNomisRepository.findByCsraReviewId(migrated[1].id)).isNull()
+      assertThat(csraReviewRepository.findById(migrated[0].id)).isPresent
+      val nextReview = csraNextReviewRepository.findByPrisonerNumber("A1111DD")!!
+      assertThat(nextReview.setByReviewId).isEqualTo(migrated[0].id)
+      assertThat(nextReview.nextReviewDate).isEqualTo(LocalDate.parse("2026-05-01"))
+    }
+
+    @Test
+    fun `deleting the only review leaves the prisoner with no rating`() {
+      val migrated = migrate("A2222DD", reviewJson(20, 1))
+
+      delete("A2222DD", migrated.single().id).expectStatus().isNoContent
+
+      assertThat(csraReviewRepository.findAllByPrisonerNumber("A2222DD")).isEmpty()
+      webTestClient.get().uri("/csra-review/prisoner/A2222DD/current-rating")
+        .headers(setAuthorisation(roles = listOf("ROLE_CSRA_REVIEW__R")))
+        .exchange()
+        .expectStatus().isOk
+        .expectBody()
+        .jsonPath("$.rating").doesNotExist()
+        .jsonPath("$.status").isEqualTo("NO_RATING")
+
+      webTestClient.get().uri("/csra-review/prisoner/A2222DD/current-rating-summary")
+        .headers(setAuthorisation(roles = listOf("ROLE_CSRA_REVIEW__R")))
+        .exchange()
+        .expectStatus().isOk
+        .expectBody()
+        .jsonPath("$.rating").doesNotExist()
+        .jsonPath("$.status").isEqualTo("NO_RATING")
+    }
+
+    @Test
+    fun `publishes a deleted domain event for the review, sourced from NOMIS`() {
+      val migrated = migrate("A6666DD", reviewJson(60, 1))
+      assertThat(getNumberOfMessagesCurrentlyOnQueue()).isZero()
+
+      delete("A6666DD", migrated.single().id).expectStatus().isNoContent
+
+      val event = getDomainEvents(1).single()
+      assertThat(event.eventType).isEqualTo("cell.sharing.risk.assessment.deleted")
+      assertThat(event.description).isEqualTo("A cell sharing risk assessment has been deleted")
+      assertThat(event.additionalInformation!!.id).isEqualTo(migrated.single().id)
+      assertThat(event.additionalInformation.nomsNumber).isEqualTo("A6666DD")
+      assertThat(event.additionalInformation.source).isEqualTo(InformationSource.NOMIS)
+    }
+
+    @Test
+    fun `returns 404 when the review does not exist`() {
+      delete("A3333DD", UUID.randomUUID()).expectStatus().isNotFound
+    }
+
+    @Test
+    fun `returns 409 and keeps the review when it is closed`() {
+      val migrated = migrate("A4444DD", reviewJson(40, 1))
+      val review = csraReviewRepository.findById(migrated.single().id).orElseThrow()
+      review.status = CsraReviewStatus.CLOSED
+      csraReviewRepository.save(review)
+
+      delete("A4444DD", review.id!!).expectStatus().isEqualTo(409)
+
+      assertThat(csraReviewRepository.findById(review.id!!)).isPresent
+    }
+
+    @Test
+    fun `returns 400 when the prisoner number does not match the review`() {
+      val migrated = migrate("A5555DD", reviewJson(50, 1))
+
+      delete("A6666DD", migrated.single().id).expectStatus().isBadRequest
+    }
+
+    @Test
+    fun `returns 401 without a token`() {
+      webTestClient.delete().uri("/nomis-sync/D5555DD/${UUID.randomUUID()}")
+        .exchange()
+        .expectStatus().isUnauthorized
+    }
+
+    @Test
+    fun `returns 403 with the wrong role`() {
+      delete("A5555DD", UUID.randomUUID(), listOf("ROLE_SOMETHING_ELSE")).expectStatus().isForbidden
     }
   }
 }
