@@ -322,6 +322,8 @@ class CsraReviewService(
         lastName = name?.lastName,
         startedOn = r.createdAt.toLocalDate(),
         startedBy = r.createdBy,
+        // Mirrors CsraReviewWriteService.cancel: these rows are already IN_PROGRESS with no final result.
+        cancellable = r.interimResult == null,
       )
     }.sortedWith(compareBy({ it.startedOn }, { it.lastName?.lowercase() }, { it.firstName?.lowercase() }))
     return CsraReviewsInProgress(content = content, totalResults = content.size)

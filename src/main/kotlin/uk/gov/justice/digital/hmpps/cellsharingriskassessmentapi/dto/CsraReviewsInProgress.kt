@@ -32,4 +32,11 @@ data class CsraReviewInProgressRow(
 
   @param:Schema(description = "The username of who started the review", example = "SCARTER")
   val startedBy: String,
+
+  @param:Schema(
+    description = "Whether the review can be cancelled. Only a review with no rating yet can be cancelled: " +
+      "once an interim rating has been confirmed it has been sent to NOMIS and the review must be completed instead",
+    example = "true",
+  )
+  val cancellable: Boolean,
 )

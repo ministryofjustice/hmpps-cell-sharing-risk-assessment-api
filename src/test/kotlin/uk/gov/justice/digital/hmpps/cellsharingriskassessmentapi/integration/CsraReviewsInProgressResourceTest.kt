@@ -32,6 +32,7 @@ class CsraReviewsInProgressResourceTest : SqsIntegrationTestBase() {
     startedAt: LocalDateTime,
     type: CsraType = CsraType.CSRA_REVIEW,
     finalResult: CsraResult? = null,
+    interimResult: CsraResult? = null,
     prisonId: String = "LEI",
     createdBy: String = "SCARTER",
     // Deliberately a month after the start date: the screen reports when the review was *started*, so a
@@ -45,6 +46,8 @@ class CsraReviewsInProgressResourceTest : SqsIntegrationTestBase() {
       type = type,
       finalResult = finalResult,
       finalResultDate = finalResult?.let { assessmentDate },
+      interimResult = interimResult,
+      interimResultDate = interimResult?.let { assessmentDate },
       createdAt = startedAt,
       createdBy = createdBy,
     ),
@@ -52,7 +55,7 @@ class CsraReviewsInProgressResourceTest : SqsIntegrationTestBase() {
 
   private fun seed() {
     review("RV01", LocalDateTime.parse("2026-07-03T09:15:00"), createdBy = "SCARTER")
-    review("RV02", LocalDateTime.parse("2026-07-06T14:40:00"), createdBy = "MSTANLEY")
+    review("RV02", LocalDateTime.parse("2026-07-06T14:40:00"), createdBy = "MSTANLEY", interimResult = CsraResult.STANDARD)
     // Decoys
     review("RVDONE", LocalDateTime.parse("2026-07-01T09:00:00"), finalResult = CsraResult.HIGH) // completed review
     review("ASMT", LocalDateTime.parse("2026-07-02T09:00:00"), type = CsraType.CSRA_INITIAL_ASSESSMENT) // an assessment
@@ -119,6 +122,19 @@ class CsraReviewsInProgressResourceTest : SqsIntegrationTestBase() {
       .expectBody()
       .jsonPath("$.content[0].startedOn").isEqualTo("2026-07-03")
       .jsonPath("$.content[1].startedOn").isEqualTo("2026-07-06")
+  }
+
+  @Test
+  fun `reports a review as cancellable only until it has an interim rating`() {
+    webTestClient.get().uri("/csra-review/prison/LEI/reviews-in-progress")
+      .headers(setAuthorisation(roles = readRole))
+      .exchange()
+      .expectStatus().isOk
+      .expectBody()
+      .jsonPath("$.content[0].prisonerNumber").isEqualTo("RV01")
+      .jsonPath("$.content[0].cancellable").isEqualTo(true)
+      .jsonPath("$.content[1].prisonerNumber").isEqualTo("RV02")
+      .jsonPath("$.content[1].cancellable").isEqualTo(false)
   }
 
   @Test
