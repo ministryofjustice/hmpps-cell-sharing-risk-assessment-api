@@ -16,6 +16,11 @@
         "**/.github/actions/**/*.ya?ml"
         ],
       "separateMinorPatch": true
+    },
+    {
+      "description": "Later springdoc versions use swagger-core 3, which swagger-parser does not support yet. The swagger-ui version must match springdoc.swagger-ui.version in application.yml",
+      "matchPackageNames": ["org.springdoc:springdoc-openapi-starter-webmvc-ui", "org.webjars:swagger-ui"],
+      "enabled": false
     }
   ],
   "rebaseWhen": "conflicted",
