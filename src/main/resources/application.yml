@@ -58,6 +58,11 @@ spring:
       connection-timeout: 1000
       validation-timeout: 500
 
+springdoc:
+  swagger-ui:
+    # Must match the org.webjars:swagger-ui version in build.gradle.kts
+    version: 5.36.0
+
 server:
   port: 8080
   servlet:
