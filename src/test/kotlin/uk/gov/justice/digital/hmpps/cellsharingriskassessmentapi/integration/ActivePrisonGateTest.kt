@@ -237,6 +237,8 @@ class ActivePrisonGateTest : SqsIntegrationTestBase() {
       // hmpps-sqs queue administration, nothing to do with CSRA data.
       "PUT /queue-admin/retry-dlq/{dlqName}",
       "PUT /queue-admin/retry-all-dlqs",
+      "PUT /queue-admin/retry-dlq-messages/{dlqName}",
+      "PUT /queue-admin/delete-dlq-messages/{dlqName}",
       "PUT /queue-admin/purge-queue/{queueName}",
     )
   }
