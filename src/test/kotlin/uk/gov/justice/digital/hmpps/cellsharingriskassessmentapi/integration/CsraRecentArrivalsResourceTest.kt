@@ -285,6 +285,39 @@ class CsraRecentArrivalsResourceTest : SqsIntegrationTestBase() {
   }
 
   @Test
+  fun `keeps an arrival of an unknown type on the list, as a new admission`() {
+    personLocation.stubGetArrivals("LEI", window, listOf(ArrivalStub("A0001", "SOMETHING_NEW", "2023-12-05T14:03:00")))
+
+    webTestClient.get().uri("/csra-review/prison/LEI/recent-arrivals")
+      .headers(setAuthorisation(roles = readRole))
+      .exchange()
+      .expectStatus().isOk
+      .expectBody()
+      .jsonPath("$.totalResults").isEqualTo(1)
+      .jsonPath("$.days[0].arrivals[0].prisonerNumber").isEqualTo("A0001")
+      .jsonPath("$.days[0].arrivals[0].arrivalType").isEqualTo("NEW_ADMISSION")
+  }
+
+  @Test
+  fun `does not count an arrival from outside the window`() {
+    personLocation.stubGetArrivals("LEI", window, emptyList())
+    personLocation.stubArrivalsResponse(
+      "LEI",
+      "2023-12-03",
+      200,
+      """{"arrivals":[{"personIdentifier":"A0001","type":"ADMISSION","arrivedAt":"2023-12-02T23:59:00"}]}""",
+    )
+
+    webTestClient.get().uri("/csra-review/prison/LEI/recent-arrivals")
+      .headers(setAuthorisation(roles = readRole))
+      .exchange()
+      .expectStatus().isOk
+      .expectBody()
+      .jsonPath("$.totalResults").isEqualTo(0)
+      .jsonPath("$.arrivalTypeCounts.NEW_ADMISSION").isEqualTo(0)
+  }
+
+  @Test
   fun `asks for each day in the window once`() {
     webTestClient.get().uri("/csra-review/prison/LEI/recent-arrivals")
       .headers(setAuthorisation(roles = readRole))

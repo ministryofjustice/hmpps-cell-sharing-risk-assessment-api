@@ -23,14 +23,15 @@ enum class CsraArrivalType {
      * Maps a Person Location API arrival type to ours. That API works the type out from the person's actual
      * journey, so someone who left one prison for court and arrived at another is a transfer, not a return.
      *
-     * Any other type, such as a transfer that came back to the same prison, is shown as a new admission. The
-     * person has arrived and may need a CSRA, so they must not be left off the list.
+     * `RETURN` is any other return to the same prison, such as after being unlawfully at large. It is shown as a
+     * new admission. Null means the type is not one we know.
      */
-    fun fromPersonLocation(type: String): CsraArrivalType = when (type) {
+    fun fromPersonLocation(type: String): CsraArrivalType? = when (type) {
+      "ADMISSION", "RETURN" -> NEW_ADMISSION
       "TRANSFER" -> TRANSFER_IN
       "COURT_RETURN" -> COURT_RETURN
       "TAP_RETURN" -> TEMPORARY_ABSENCE_RETURN
-      else -> NEW_ADMISSION
+      else -> null
     }
   }
 }

@@ -11,6 +11,7 @@ class CsraArrivalTypeTest {
   @ParameterizedTest
   @CsvSource(
     "ADMISSION, NEW_ADMISSION",
+    "RETURN, NEW_ADMISSION",
     "TRANSFER, TRANSFER_IN",
     "COURT_RETURN, COURT_RETURN",
     "TAP_RETURN, TEMPORARY_ABSENCE_RETURN",
@@ -19,10 +20,9 @@ class CsraArrivalTypeTest {
     assertThat(CsraArrivalType.fromPersonLocation(type)).isEqualTo(expected)
   }
 
-  @ParameterizedTest
-  @CsvSource("RETURN", "SOMETHING_NEW")
-  fun `any other arrival is kept, as a new admission`(type: String) {
-    assertThat(CsraArrivalType.fromPersonLocation(type)).isEqualTo(CsraArrivalType.NEW_ADMISSION)
+  @Test
+  fun `does not know any other type`() {
+    assertThat(CsraArrivalType.fromPersonLocation("SOMETHING_NEW")).isNull()
   }
 
   @Test

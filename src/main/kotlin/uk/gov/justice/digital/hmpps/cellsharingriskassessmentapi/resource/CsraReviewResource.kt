@@ -494,8 +494,8 @@ class CsraReviewResource(
       "window is returned even when nobody arrived on it. Admissions, transfers in and returns from court " +
       "or temporary absence all count as arrivals. Arrivals come from the Person Location API; anyone no " +
       "longer in the establishment is excluded via the prisoner-search roll, which also supplies each " +
-      "prisoner's name and current location. One row per prisoner per day (their latest arrival that " +
-      "day). Requires role ROLE_CSRA_REVIEW__R",
+      "prisoner's name and current location. One row per prisoner across the window (their latest " +
+      "arrival). Requires role ROLE_CSRA_REVIEW__R",
     responses = [
       ApiResponse(responseCode = "200", description = "Returns the recent arrivals"),
       ApiResponse(

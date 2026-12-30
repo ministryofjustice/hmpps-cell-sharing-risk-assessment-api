@@ -1,11 +1,14 @@
 package uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.service
 
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.client.PersonLocationArrival
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.client.PersonLocationClient
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.client.PrisonRegisterClient
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.client.PrisonRollMember
@@ -369,13 +372,16 @@ class CsraReviewService(
 
     val arrivals = personLocationClient.getArrivals(prisonId, dates)
       .mapNotNull { arrival ->
+        // Each request is for one of these days. This keeps the totals in step with the day sections if one
+        // ever returned an arrival from another day.
+        if (arrival.arrivedAt.toLocalDate() !in dates) return@mapNotNull null
         val member = roll[arrival.personIdentifier] ?: return@mapNotNull null
         CsraArrivalRow(
           prisonerNumber = arrival.personIdentifier,
           firstName = member.firstName,
           lastName = member.lastName,
           dateOfBirth = member.dateOfBirth,
-          arrivalType = CsraArrivalType.fromPersonLocation(arrival.type),
+          arrivalType = arrivalTypeOf(arrival),
           arrivedAt = arrival.arrivedAt,
           location = member.cellLocation,
         )
@@ -401,6 +407,13 @@ class CsraReviewService(
       toDate = today,
     )
   }
+
+  /**
+   * Someone whose arrival type we do not know has still arrived and may need a CSRA, so they are shown as a new
+   * admission rather than left off the list.
+   */
+  private fun arrivalTypeOf(arrival: PersonLocationArrival): CsraArrivalType = CsraArrivalType.fromPersonLocation(arrival.type)
+    ?: CsraArrivalType.NEW_ADMISSION.also { log.warn("Unknown arrival type {}, shown as a new admission", arrival.type) }
 
   /**
    * A prisoner's current CSRA rating, read from the stateful `csra_current_rating` projection (R-06/R-07):
@@ -788,6 +801,8 @@ class CsraReviewService(
   )
 
   private companion object {
+    val log: Logger = LoggerFactory.getLogger(CsraReviewService::class.java)
+
     /** prisoner-search's `prisonId` for a prisoner between establishments. */
     private const val IN_TRANSIT = "TRN"
 

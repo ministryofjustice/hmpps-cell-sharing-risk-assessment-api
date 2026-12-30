@@ -1,5 +1,6 @@
 package uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.client
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.stereotype.Component
 import org.springframework.web.reactive.function.client.WebClient
@@ -40,10 +41,12 @@ class PersonLocationClient(
   }
 }
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 data class PersonLocationArrivals(
   val arrivals: List<PersonLocationArrival>,
 )
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 data class PersonLocationArrival(
   val personIdentifier: String,
   /** Text rather than an enum, so that a type added by the API later does not fail the whole list. */

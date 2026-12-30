@@ -57,7 +57,7 @@ class PersonLocationMockServer : WireMockServer(WIREMOCK_PORT) {
 
   fun stubGetArrivalsError(prisonCode: String, date: String, status: Int) = stubArrivalsResponse(prisonCode, date, status, """{"status":$status}""")
 
-  private fun stubArrivalsResponse(prisonCode: String, date: String, status: Int, body: String) {
+  fun stubArrivalsResponse(prisonCode: String, date: String, status: Int, body: String) {
     stubFor(
       get(urlPathEqualTo("/integrations/prisons/$prisonCode/arrivals"))
         .withQueryParam("date", equalTo(LocalDate.parse(date).toString()))
