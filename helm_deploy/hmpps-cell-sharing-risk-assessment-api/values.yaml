@@ -32,16 +32,18 @@ generic-service:
       SecRuleUpdateActionById 949110 "t:none,deny,status:406,logdata:%{SERVER_NAME}"
       SecRuleUpdateActionById 959100 "t:none,deny,status:406,logdata:%{SERVER_NAME}"
       # Free text answers use ordinary words that these rules read as commands, for example "; kill list found" or
-      # "; update ACCT". All other rules still apply to these fields, and these rules still apply to all other fields
-      SecRuleUpdateTargetById 932125 "!ARGS:/details?$/|!ARGS:/comment$/|!ARGS:/reason$/"
-      SecRuleUpdateTargetById 932230 "!ARGS:/details?$/|!ARGS:/comment$/|!ARGS:/reason$/"
-      SecRuleUpdateTargetById 932235 "!ARGS:/details?$/|!ARGS:/comment$/|!ARGS:/reason$/"
-      SecRuleUpdateTargetById 932250 "!ARGS:/details?$/|!ARGS:/comment$/|!ARGS:/reason$/"
-      SecRuleUpdateTargetById 932260 "!ARGS:/details?$/|!ARGS:/comment$/|!ARGS:/reason$/"
-      SecRuleUpdateTargetById 932370 "!ARGS:/details?$/|!ARGS:/comment$/|!ARGS:/reason$/"
-      SecRuleUpdateTargetById 942350 "!ARGS:/details?$/|!ARGS:/comment$/|!ARGS:/reason$/"
-      SecRuleUpdateTargetById 942360 "!ARGS:/details?$/|!ARGS:/comment$/|!ARGS:/reason$/"
-      # NOMIS updates are logged but not blocked, as a blocked update would leave the two systems out of step
+      # "; update ACCT". All other rules still apply. A cookie or header with one of these names is excluded as well
+      SecRuleUpdateTargetById 932125 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
+      SecRuleUpdateTargetById 932230 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
+      SecRuleUpdateTargetById 932235 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
+      SecRuleUpdateTargetById 932250 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
+      SecRuleUpdateTargetById 932260 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
+      SecRuleUpdateTargetById 932370 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
+      SecRuleUpdateTargetById 942350 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
+      SecRuleUpdateTargetById 942360 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
+      # NOMIS updates are logged but not blocked, as a blocked update would leave the two systems out of step.
+      # Before removing this, check the logs, the free text in the answer and description fields, and the size of
+      # migrate requests, as the platform refuses a JSON body over 128 KB
       SecRule REQUEST_FILENAME "@rx ^/nomis-sync/(migrate|sync|move)/" \
         "id:10001, \
         phase:1, \
