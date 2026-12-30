@@ -6,6 +6,8 @@ import com.github.tomakehurst.wiremock.client.WireMock.matching
 import com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.integration.wiremock.HmppsAuthApiExtension.Companion.hmppsAuth
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.integration.wiremock.PersonLocationApiExtension.Companion.personLocation
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.integration.wiremock.PersonLocationMockServer.ArrivalStub
@@ -184,6 +186,25 @@ class CsraRecentArrivalsResourceTest : SqsIntegrationTestBase() {
       .jsonPath("$.days[0].arrivals.length()").isEqualTo(1)
       .jsonPath("$.days[0].arrivals[0].arrivedAt").isEqualTo("2023-12-05T16:30:00")
       .jsonPath("$.days[0].arrivals[0].arrivalType").isEqualTo("COURT_RETURN")
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["COURT_RETURN", "TAP_RETURN"])
+  fun `shows the admission when a prisoner was admitted at the moment they returned`(returnType: String) {
+    val returned = ArrivalStub("A0001", returnType, "2023-12-05T14:03:00")
+    val admitted = ArrivalStub("A0001", "ADMISSION", "2023-12-05T14:03:00")
+
+    listOf(listOf(returned, admitted), listOf(admitted, returned)).forEach { arrivals ->
+      personLocation.stubGetArrivals("LEI", window, arrivals)
+
+      webTestClient.get().uri("/csra-review/prison/LEI/recent-arrivals")
+        .headers(setAuthorisation(roles = readRole))
+        .exchange()
+        .expectStatus().isOk
+        .expectBody()
+        .jsonPath("$.totalResults").isEqualTo(1)
+        .jsonPath("$.days[0].arrivals[0].arrivalType").isEqualTo("NEW_ADMISSION")
+    }
   }
 
   @Test

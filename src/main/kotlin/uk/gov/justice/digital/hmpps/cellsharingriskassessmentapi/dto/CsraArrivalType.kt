@@ -18,6 +18,9 @@ enum class CsraArrivalType {
   TEMPORARY_ABSENCE_RETURN,
   ;
 
+  /** Back at the same prison from court or temporary absence, rather than newly arrived there. */
+  val isReturn: Boolean get() = this == COURT_RETURN || this == TEMPORARY_ABSENCE_RETURN
+
   companion object {
     /**
      * Maps a Person Location API arrival type to ours. That API works the type out from the person's actual

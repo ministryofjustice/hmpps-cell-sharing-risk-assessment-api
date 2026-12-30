@@ -386,9 +386,10 @@ class CsraReviewService(
           location = member.cellLocation,
         )
       }
-      // One row per prisoner across the window: their latest arrival.
+      // One row per prisoner across the window: their latest arrival. Someone admitted on their return, for
+      // example from court, is listed twice at the same time; the admission is the one to show.
       .groupBy { it.prisonerNumber }
-      .map { (_, rows) -> rows.maxBy { it.arrivedAt } }
+      .map { (_, rows) -> rows.maxWith(compareBy({ it.arrivedAt }, { !it.arrivalType.isReturn })) }
 
     val arrivalTypeCounts = CsraArrivalType.entries.associateWith { type -> arrivals.count { it.arrivalType == type } }
 
