@@ -15,11 +15,12 @@ generic-service:
     enabled: true
     host: app-hostname.local # override per environment
     tlsSecretName: cell-sharing-risk-assessment-api-cert
-    # Switched on per environment with modsecurity_enabled. Setting a snippet replaces the default one in the chart.
+    # Setting a snippet replaces the default one in the chart.
     # nginx wraps the snippet in single quotes, so it must not contain an apostrophe, even in a comment.
+    modsecurity_enabled: true
     modsecurity_snippet: |
-      # Logs requests that match a rule, but does not block them
-      SecRuleEngine DetectionOnly
+      # Blocks requests that match a rule
+      SecRuleEngine On
       # The github_team tag controls who can read these logs in OpenSearch
       SecDefaultAction "phase:1,pass,log,tag:github_team=map-developers-devs,tag:namespace={{ .Release.Namespace }}"
       SecDefaultAction "phase:2,pass,log,tag:github_team=map-developers-devs,tag:namespace={{ .Release.Namespace }}"
@@ -27,10 +28,26 @@ generic-service:
       SecAuditLogParts AFHKZ
       # The default list is GET HEAD POST OPTIONS
       SecAction "id:900200,phase:1,nolog,pass,t:none,setvar:tx.allowed_methods=GET HEAD POST OPTIONS PUT DELETE"
-      SecAction "id:900000,phase:1,nolog,pass,t:none,setvar:tx.paranoia_level=2"
       # Use 406 for blocked requests, so that they can be told apart from application errors
       SecRuleUpdateActionById 949110 "t:none,deny,status:406,logdata:%{SERVER_NAME}"
       SecRuleUpdateActionById 959100 "t:none,deny,status:406,logdata:%{SERVER_NAME}"
+      # Free text answers use ordinary words that these rules read as commands, for example "; kill list found" or
+      # "; update ACCT". All other rules still apply. A cookie or header with one of these names is excluded as well
+      # The language-shell tag covers the system command rules. This service never runs system commands. The database rules are
+      # listed one by one, so that the other database rules still check these fields
+      SecRuleUpdateTargetByTag "language-shell" "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
+      SecRuleUpdateTargetById 942350 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
+      SecRuleUpdateTargetById 942360 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
+      # NOMIS updates are logged but not blocked, as a blocked update would leave the two systems out of step.
+      # Before removing this, check the logs, the free text in the answer and description fields, and the size of
+      # migrate requests, as the platform refuses a JSON body over 128 KB
+      SecRule REQUEST_FILENAME "@rx ^/nomis-sync/(migrate|sync|move)/" \
+        "id:10001, \
+        phase:1, \
+        t:none,t:urlDecodeUni,t:normalizePath, \
+        ctl:ruleEngine=DetectionOnly, \
+        nolog, \
+        pass"
 
   # Environment variables to load into the deployment
   env:
