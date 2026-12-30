@@ -33,12 +33,9 @@ generic-service:
       SecRuleUpdateActionById 959100 "t:none,deny,status:406,logdata:%{SERVER_NAME}"
       # Free text answers use ordinary words that these rules read as commands, for example "; kill list found" or
       # "; update ACCT". All other rules still apply. A cookie or header with one of these names is excluded as well
-      SecRuleUpdateTargetById 932125 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
-      SecRuleUpdateTargetById 932230 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
-      SecRuleUpdateTargetById 932235 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
-      SecRuleUpdateTargetById 932250 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
-      SecRuleUpdateTargetById 932260 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
-      SecRuleUpdateTargetById 932370 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
+      # The language-shell tag covers the system command rules. This service never runs system commands. The database rules are
+      # listed one by one, so that the other database rules still check these fields
+      SecRuleUpdateTargetByTag "language-shell" "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
       SecRuleUpdateTargetById 942350 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
       SecRuleUpdateTargetById 942360 "!ARGS:/(?i)details?$/|!ARGS:/(?i)comment$/"
       # NOMIS updates are logged but not blocked, as a blocked update would leave the two systems out of step.
