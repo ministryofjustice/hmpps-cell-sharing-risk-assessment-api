@@ -1,10 +1,14 @@
 package uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.integration
 
+import com.github.tomakehurst.wiremock.client.WireMock.equalTo
+import com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor
+import com.github.tomakehurst.wiremock.client.WireMock.matching
+import com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.integration.wiremock.HmppsAuthApiExtension.Companion.hmppsAuth
-import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.integration.wiremock.PrisonApiApiExtension.Companion.prisonApi
-import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.integration.wiremock.PrisonApiMockServer.ArrivalStub
+import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.integration.wiremock.PersonLocationApiExtension.Companion.personLocation
+import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.integration.wiremock.PersonLocationMockServer.ArrivalStub
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.integration.wiremock.PrisonerSearchApiExtension.Companion.prisonerSearch
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.integration.wiremock.PrisonerSearchMockServer.RollDetailStub
 
@@ -15,12 +19,13 @@ import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.integration.wir
 class CsraRecentArrivalsResourceTest : SqsIntegrationTestBase() {
 
   private val readRole = listOf("ROLE_CSRA_REVIEW__R")
+  private val window = listOf("2023-12-05", "2023-12-04", "2023-12-03")
 
   @BeforeEach
   fun setUp() {
     hmppsAuth.stubGrantToken()
     // On the roll: A0001-A0008. A9999 is NOT on the roll (released). Names, dates of birth and
-    // locations all come from here, not from the movement.
+    // locations all come from here.
     prisonerSearch.stubGetPrisonRollWithDetail(
       "LEI",
       listOf(
@@ -34,28 +39,25 @@ class CsraRecentArrivalsResourceTest : SqsIntegrationTestBase() {
         RollDetailStub("A0008", "Iain", "Hardwick", "1991-01-15", "E-1-001"),
       ),
     )
-    prisonApi.stubGetArrivals(
+    personLocation.stubGetArrivals(
       "LEI",
+      window,
       listOf(
-        // A genuinely new admission
-        ArrivalStub("A0001", "ADM", "2023-12-05T14:03:00", "N"),
-        // An admission that is really a transfer from another establishment
-        ArrivalStub("A0002", "ADM", "2023-12-04T13:01:00", "INT"),
-        // Back from court — now counts as an arrival in its own right
-        ArrivalStub("A0003", "CRT", "2023-12-05T12:05:00"),
+        ArrivalStub("A0001", "ADMISSION", "2023-12-05T14:03:00"),
+        ArrivalStub("A0002", "TRANSFER", "2023-12-04T13:01:00"),
+        // Back from court - counts as an arrival in its own right
+        ArrivalStub("A0003", "COURT_RETURN", "2023-12-05T12:05:00"),
         // Admitted on the 3rd, then back from court on the 5th: two arrivals on two days
-        ArrivalStub("A0004", "ADM", "2023-12-03T10:00:00", "N"),
-        ArrivalStub("A0004", "CRT", "2023-12-05T09:00:00"),
+        ArrivalStub("A0004", "ADMISSION", "2023-12-03T10:00:00"),
+        ArrivalStub("A0004", "COURT_RETURN", "2023-12-05T09:00:00"),
         // Back from temporary absence
-        ArrivalStub("A0005", "TAP", "2023-12-05T11:00:00"),
-        // Transferred via court
-        ArrivalStub("A0006", "ADM", "2023-12-04T08:00:00", "TRNCRT"),
-        // No reason code (prison-api not yet upgraded) -> read as a new admission
-        ArrivalStub("A0007", "ADM", "2023-12-04T07:00:00"),
-        // A TRN recorded directly against the receiving prison
-        ArrivalStub("A0008", "TRN", "2023-12-05T06:00:00"),
+        ArrivalStub("A0005", "TAP_RETURN", "2023-12-05T11:00:00"),
+        ArrivalStub("A0006", "TRANSFER", "2023-12-04T08:00:00"),
+        // Back at the same prison after a transfer that did not go ahead
+        ArrivalStub("A0007", "RETURN", "2023-12-04T07:00:00"),
+        ArrivalStub("A0008", "TRANSFER", "2023-12-05T06:00:00"),
         // Not on the roll -> excluded
-        ArrivalStub("A9999", "ADM", "2023-12-05T08:00:00", "N"),
+        ArrivalStub("A9999", "ADMISSION", "2023-12-05T08:00:00"),
       ),
     )
   }
@@ -102,7 +104,7 @@ class CsraRecentArrivalsResourceTest : SqsIntegrationTestBase() {
   }
 
   @Test
-  fun `takes the name, date of birth and current location from the roll rather than the movement`() {
+  fun `takes the name, date of birth and current location from the roll`() {
     webTestClient.get().uri("/csra-review/prison/LEI/recent-arrivals?days=3")
       .headers(setAuthorisation(roles = readRole))
       .exchange()
@@ -113,7 +115,6 @@ class CsraRecentArrivalsResourceTest : SqsIntegrationTestBase() {
       .jsonPath("$.days[0].arrivals[0].lastName").isEqualTo("Havers")
       .jsonPath("$.days[0].arrivals[0].dateOfBirth").isEqualTo("1972-02-03")
       .jsonPath("$.days[0].arrivals[0].arrivedAt").isEqualTo("2023-12-05T14:03:00")
-      // the roll says RECP; the movement said MOVEMENT-LOCATION
       .jsonPath("$.days[0].arrivals[0].location").isEqualTo("RECP")
       // an earlier-day entry (not today's list) still takes the prisoner's current location from the roll
       .jsonPath("$.days[1].arrivals[0].prisonerNumber").isEqualTo("A0002")
@@ -121,27 +122,21 @@ class CsraRecentArrivalsResourceTest : SqsIntegrationTestBase() {
   }
 
   @Test
-  fun `maps every movement type to its arrival type`() {
+  fun `maps every arrival type`() {
     webTestClient.get().uri("/csra-review/prison/LEI/recent-arrivals?days=3")
       .headers(setAuthorisation(roles = readRole))
       .exchange()
       .expectStatus().isOk
       .expectBody()
-      // ADM with an ordinary reason
       .jsonPath("$.days[0].arrivals[0].arrivalType").isEqualTo("NEW_ADMISSION")
-      // CRT
       .jsonPath("$.days[0].arrivals[1].arrivalType").isEqualTo("COURT_RETURN")
-      // TAP
       .jsonPath("$.days[0].arrivals[2].arrivalType").isEqualTo("TEMPORARY_ABSENCE_RETURN")
-      // TRN recorded directly
       .jsonPath("$.days[0].arrivals[4].arrivalType").isEqualTo("TRANSFER_IN")
-      // ADM/INT is a transfer, not a new admission
       .jsonPath("$.days[1].arrivals[0].prisonerNumber").isEqualTo("A0002")
       .jsonPath("$.days[1].arrivals[0].arrivalType").isEqualTo("TRANSFER_IN")
-      // ADM/TRNCRT likewise
       .jsonPath("$.days[1].arrivals[1].prisonerNumber").isEqualTo("A0006")
       .jsonPath("$.days[1].arrivals[1].arrivalType").isEqualTo("TRANSFER_IN")
-      // ADM with no reason code at all falls back to a new admission
+      // any other return is kept, as a new admission
       .jsonPath("$.days[1].arrivals[2].prisonerNumber").isEqualTo("A0007")
       .jsonPath("$.days[1].arrivals[2].arrivalType").isEqualTo("NEW_ADMISSION")
       .jsonPath("$.arrivalTypeCounts.NEW_ADMISSION").isEqualTo(2)
@@ -171,11 +166,12 @@ class CsraRecentArrivalsResourceTest : SqsIntegrationTestBase() {
       "MDI",
       listOf(RollDetailStub("B0001", "Ade", "Fell", "1981-05-05", "A-1-001")),
     )
-    prisonApi.stubGetArrivals(
+    personLocation.stubGetArrivals(
       "MDI",
+      window,
       listOf(
-        ArrivalStub("B0001", "ADM", "2023-12-05T09:00:00", "N"),
-        ArrivalStub("B0001", "CRT", "2023-12-05T16:30:00"),
+        ArrivalStub("B0001", "ADMISSION", "2023-12-05T09:00:00"),
+        ArrivalStub("B0001", "COURT_RETURN", "2023-12-05T16:30:00"),
       ),
     )
 
@@ -196,11 +192,12 @@ class CsraRecentArrivalsResourceTest : SqsIntegrationTestBase() {
       "MDI",
       listOf(RollDetailStub("B0002", "Aaron", "Cole", "1984-08-12", "A-1-002")),
     )
-    prisonApi.stubGetArrivals(
+    personLocation.stubGetArrivals(
       "MDI",
+      window,
       listOf(
-        ArrivalStub("B0002", "ADM", "2023-12-04T10:00:00", "N"),
-        ArrivalStub("B0002", "CRT", "2023-12-05T09:15:00"),
+        ArrivalStub("B0002", "ADMISSION", "2023-12-04T10:00:00"),
+        ArrivalStub("B0002", "COURT_RETURN", "2023-12-05T09:15:00"),
       ),
     )
 
@@ -280,9 +277,44 @@ class CsraRecentArrivalsResourceTest : SqsIntegrationTestBase() {
   }
 
   @Test
+  fun `rejects a days window of more than seven, as each day is a separate request`() {
+    webTestClient.get().uri("/csra-review/prison/LEI/recent-arrivals?days=8")
+      .headers(setAuthorisation(roles = readRole))
+      .exchange()
+      .expectStatus().isBadRequest
+  }
+
+  @Test
+  fun `asks for each day in the window once`() {
+    webTestClient.get().uri("/csra-review/prison/LEI/recent-arrivals")
+      .headers(setAuthorisation(roles = readRole))
+      .exchange()
+      .expectStatus().isOk
+
+    window.forEach { date ->
+      personLocation.verify(
+        1,
+        getRequestedFor(urlPathEqualTo("/integrations/prisons/LEI/arrivals"))
+          .withQueryParam("date", equalTo(date))
+          .withHeader("Authorization", matching("Bearer .+")),
+      )
+    }
+  }
+
+  @Test
+  fun `fails rather than showing a partial list when one day cannot be read`() {
+    personLocation.stubGetArrivalsError("LEI", "2023-12-04", 503)
+
+    webTestClient.get().uri("/csra-review/prison/LEI/recent-arrivals")
+      .headers(setAuthorisation(roles = readRole))
+      .exchange()
+      .expectStatus().is5xxServerError
+  }
+
+  @Test
   fun `returns every day as an empty section for an establishment with no arrivals`() {
     prisonerSearch.stubGetPrisonRollWithDetail("MDI", emptyList())
-    prisonApi.stubGetArrivals("MDI", emptyList())
+    personLocation.stubGetArrivals("MDI", window, emptyList())
 
     webTestClient.get().uri("/csra-review/prison/MDI/recent-arrivals")
       .headers(setAuthorisation(roles = readRole))

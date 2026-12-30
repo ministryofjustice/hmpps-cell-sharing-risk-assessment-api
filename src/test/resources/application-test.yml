@@ -14,7 +14,7 @@ prison-register:
 prisoner-search:
   url: "http://localhost:8092"
 
-prison-api:
+person-location:
   url: "http://localhost:8093"
 
 system:
