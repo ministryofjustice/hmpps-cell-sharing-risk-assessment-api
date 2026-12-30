@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.tags.Tag
+import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.HttpStatus
@@ -491,10 +492,10 @@ class CsraReviewResource(
     description = "Prisoners who arrived at the prison in the last N days (default 3) and are still in the " +
       "establishment, grouped into a section per calendar day, most recent day first. Every day in the " +
       "window is returned even when nobody arrived on it. Admissions, transfers in and returns from court " +
-      "or temporary absence all count as arrivals. Arrivals come from prison-api movements; anyone no " +
+      "or temporary absence all count as arrivals. Arrivals come from the Person Location API; anyone no " +
       "longer in the establishment is excluded via the prisoner-search roll, which also supplies each " +
-      "prisoner's name and current location. One row per prisoner per day (their latest arrival that " +
-      "day). Requires role ROLE_CSRA_REVIEW__R",
+      "prisoner's name and current location. One row per prisoner across the window (their latest " +
+      "arrival). Requires role ROLE_CSRA_REVIEW__R",
     responses = [
       ApiResponse(responseCode = "200", description = "Returns the recent arrivals"),
       ApiResponse(
@@ -513,9 +514,10 @@ class CsraReviewResource(
     @Parameter(description = "The prison id", example = "LEI", required = true)
     @PathVariable
     prisonId: String,
-    @Parameter(description = "The number of days back to include (inclusive of today)", example = "3")
+    @Parameter(description = "The number of days back to include (inclusive of today). At most 7", example = "3")
     @RequestParam(defaultValue = "3")
     @Min(1)
+    @Max(7)
     days: Int,
     @Parameter(
       description = "Only include these arrival types. Omit for all arrivals; multiple types match any " +

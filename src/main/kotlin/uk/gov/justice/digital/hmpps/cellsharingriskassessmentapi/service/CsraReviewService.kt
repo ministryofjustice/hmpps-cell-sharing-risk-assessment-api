@@ -1,12 +1,15 @@
 package uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.service
 
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.client.PrisonApiClient
+import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.client.PersonLocationArrival
+import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.client.PersonLocationClient
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.client.PrisonRegisterClient
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.client.PrisonRollMember
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.client.PrisonerSearchClient
@@ -69,7 +72,6 @@ import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.repository.
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.repository.CsraSummaryRow
 import java.time.Clock
 import java.time.LocalDate
-import java.time.LocalTime
 import java.util.UUID
 
 @Service
@@ -82,7 +84,7 @@ class CsraReviewService(
   private val csraCurrentRatingRepository: CsraCurrentRatingRepository,
   private val prisonRegisterClient: PrisonRegisterClient,
   private val prisonerSearchClient: PrisonerSearchClient,
-  private val prisonApiClient: PrisonApiClient,
+  private val personLocationClient: PersonLocationClient,
   private val clock: Clock,
 ) {
   /**
@@ -350,11 +352,11 @@ class CsraReviewService(
 
   /**
    * Prisoners who arrived at [prisonId] in the last [days] days and are still in the establishment (the
-   * "recent arrivals" worklist). Arrivals come from prison-api movements (the source of truth); anyone no
+   * "recent arrivals" worklist). Arrivals come from the Person Location API; anyone no
    * longer in the establishment (released or moved on) is excluded via the prisoner-search roll.
    *
    * Admissions, transfers in, and returns from court or temporary absence all count as arrivals — see
-   * [CsraArrivalType.fromMovement]. One row per prisoner across the whole window: if someone arrived
+   * [CsraArrivalType.fromPersonLocation]. One row per prisoner across the whole window: if someone arrived
    * several times, they are shown once at their latest arrival.
    *
    * Every day of the window is returned whether or not anyone arrived on it, because the screen shows an
@@ -363,31 +365,31 @@ class CsraReviewService(
   fun getRecentArrivals(prisonId: String, days: Int, arrivalTypes: List<CsraArrivalType>?): CsraRecentArrivals {
     val today = LocalDate.now(clock)
     val fromDate = today.minusDays((days - 1).toLong())
+    // Most recent day first, which is the order the sections are shown in.
+    val dates = (0L until days).map { today.minusDays(it) }
     // One roll lookup serves three purposes: who is still here, their names, and their current location.
     val roll = prisonerSearchClient.getPrisonRollMembers(prisonId).associateBy { it.prisonerNumber }
 
-    val arrivals = prisonApiClient.getArrivals(prisonId, fromDate.atStartOfDay(), today.atTime(LocalTime.MAX))
-      .mapNotNull { movement ->
-        val type = CsraArrivalType.fromMovement(movement.movementType, movement.movementReasonCode)
-          ?: return@mapNotNull null
-        val arrivedAt = movement.movementDateTime ?: return@mapNotNull null
-        // prison-api is already bounded to the window; this keeps a stray movement from landing outside
-        // every day section, which would silently drop it from the response.
-        if (arrivedAt.toLocalDate() < fromDate || arrivedAt.toLocalDate() > today) return@mapNotNull null
-        val member = roll[movement.offenderNo] ?: return@mapNotNull null
+    val arrivals = personLocationClient.getArrivals(prisonId, dates)
+      .mapNotNull { arrival ->
+        // Each request is for one of these days. This keeps the totals in step with the day sections if one
+        // ever returned an arrival from another day.
+        if (arrival.arrivedAt.toLocalDate() !in dates) return@mapNotNull null
+        val member = roll[arrival.personIdentifier] ?: return@mapNotNull null
         CsraArrivalRow(
-          prisonerNumber = movement.offenderNo,
+          prisonerNumber = arrival.personIdentifier,
           firstName = member.firstName,
           lastName = member.lastName,
           dateOfBirth = member.dateOfBirth,
-          arrivalType = type,
-          arrivedAt = arrivedAt,
+          arrivalType = arrivalTypeOf(arrival),
+          arrivedAt = arrival.arrivedAt,
           location = member.cellLocation,
         )
       }
-      // One row per prisoner across the window: their latest arrival.
+      // One row per prisoner across the window: their latest arrival. Someone admitted on their return, for
+      // example from court, is listed twice at the same time; the admission is the one to show.
       .groupBy { it.prisonerNumber }
-      .map { (_, rows) -> rows.maxBy { it.arrivedAt } }
+      .map { (_, rows) -> rows.maxWith(compareBy({ it.arrivedAt }, { !it.arrivalType.isReturn })) }
 
     val arrivalTypeCounts = CsraArrivalType.entries.associateWith { type -> arrivals.count { it.arrivalType == type } }
 
@@ -395,10 +397,8 @@ class CsraReviewService(
     val byDay = filtered.groupBy { it.arrivedAt.toLocalDate() }
 
     // Days come from the window rather than the data, so a day nobody arrived on is still a section.
-    val dayList = generateSequence(today) { it.minusDays(1) }
-      .takeWhile { it >= fromDate }
+    val dayList = dates
       .map { date -> CsraArrivalDay(date = date, arrivals = byDay[date].orEmpty().sortedByDescending { it.arrivedAt }) }
-      .toList()
 
     return CsraRecentArrivals(
       days = dayList,
@@ -408,6 +408,13 @@ class CsraReviewService(
       toDate = today,
     )
   }
+
+  /**
+   * Someone whose arrival type we do not know has still arrived and may need a CSRA, so they are shown as a new
+   * admission rather than left off the list.
+   */
+  private fun arrivalTypeOf(arrival: PersonLocationArrival): CsraArrivalType = CsraArrivalType.fromPersonLocation(arrival.type)
+    ?: CsraArrivalType.NEW_ADMISSION.also { log.warn("Unknown arrival type {}, shown as a new admission", arrival.type) }
 
   /**
    * A prisoner's current CSRA rating, read from the stateful `csra_current_rating` projection (R-06/R-07):
@@ -795,6 +802,8 @@ class CsraReviewService(
   )
 
   private companion object {
+    val log: Logger = LoggerFactory.getLogger(CsraReviewService::class.java)
+
     /** prisoner-search's `prisonId` for a prisoner between establishments. */
     private const val IN_TRANSIT = "TRN"
 

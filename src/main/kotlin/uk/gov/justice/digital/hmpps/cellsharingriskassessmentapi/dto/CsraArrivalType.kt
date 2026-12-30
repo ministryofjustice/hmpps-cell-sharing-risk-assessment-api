@@ -5,7 +5,8 @@ import io.swagger.v3.oas.annotations.media.Schema
 /**
  * The type of arrival into a prison, for the "recent arrivals" screen and its filter.
  *
- * Callers do not need to know NOMIS movement types — [fromMovement] works out what counts as an arrival.
+ * All four count as arrivals (MAPA-219): a return from court or temporary absence brings someone back onto the
+ * wing and so may need a CSRA, even though it resumes a stay they were already in the middle of.
  */
 @Schema(description = "The type of arrival into a prison")
 enum class CsraArrivalType {
@@ -17,38 +18,22 @@ enum class CsraArrivalType {
   TEMPORARY_ABSENCE_RETURN,
   ;
 
+  /** Back at the same prison from court or temporary absence, rather than newly arrived there. */
+  val isReturn: Boolean get() = this == COURT_RETURN || this == TEMPORARY_ABSENCE_RETURN
+
   companion object {
     /**
-     * NOMIS admission reasons that mean the prisoner came from another establishment rather than
-     * arriving in custody afresh. `T` (transfer in from a foreign prison) is deliberately absent — that
-     * is a new arrival into the estate.
-     */
-    private val TRANSFER_IN_REASONS = setOf(
-      "INT", // Transfer In from Other Establishment
-      "TRNCRT", // Transfer via court
-      "TRNTAP", // Transfer via temporary release
-      "S", // Overnight stopover before transfer to establishment
-      "Z", // Same-day stopover en route to another establishment
-    )
-
-    /**
-     * Maps a NOMIS IN movement to an arrival type, or null when it is not an arrival at all.
+     * Maps a Person Location API arrival type to ours. That API works the type out from the person's actual
+     * journey, so someone who left one prison for court and arrived at another is a transfer, not a return.
      *
-     * All four movement types the screen cares about count as arrivals (MAPA-219): a return from court
-     * or temporary absence brings someone back onto the wing and so may need a CSRA, even though it
-     * resumes a stay they were already in the middle of.
-     *
-     * `ADM` is refined by its reason code as well as its type. NOMIS normally records an inter-prison
-     * transfer in as an `ADM` with reason `INT` rather than as a `TRN` — mapping on type alone would
-     * report those as new admissions and leave the transfers-in count at zero. Handling both means the
-     * split is right whichever way prison-api reports it.
+     * `RETURN` is any other return to the same prison, such as after being unlawfully at large. It is shown as a
+     * new admission. Null means the type is not one we know.
      */
-    fun fromMovement(movementType: String, movementReasonCode: String?): CsraArrivalType? = when (movementType) {
-      // Until prison-api supplies the reason code, an admission reads as a new arrival.
-      "ADM" -> if (movementReasonCode in TRANSFER_IN_REASONS) TRANSFER_IN else NEW_ADMISSION
-      "TRN" -> TRANSFER_IN
-      "CRT" -> COURT_RETURN
-      "TAP" -> TEMPORARY_ABSENCE_RETURN
+    fun fromPersonLocation(type: String): CsraArrivalType? = when (type) {
+      "ADMISSION", "RETURN" -> NEW_ADMISSION
+      "TRANSFER" -> TRANSFER_IN
+      "COURT_RETURN" -> COURT_RETURN
+      "TAP_RETURN" -> TEMPORARY_ABSENCE_RETURN
       else -> null
     }
   }

@@ -7,8 +7,8 @@ prison-register:
 prisoner-search:
   url: ${PRISONER_SEARCH_API_URL:http://localhost:8092}
 
-prison-api:
-  url: ${PRISON_API_URL:http://localhost:8093}
+person-location:
+  url: ${PERSON_LOCATION_URL:http://localhost:8093}
 
 system:
   client:

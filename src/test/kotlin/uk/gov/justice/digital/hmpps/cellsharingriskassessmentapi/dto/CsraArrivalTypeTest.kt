@@ -4,41 +4,25 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import org.junit.jupiter.params.provider.ValueSource
 
-/**
- * What counts as an arrival, and how the four filter types are derived (MAPA-219). The `ADM` reason code
- * matters as much as the movement type: NOMIS normally records an inter-prison transfer in as an `ADM`
- * with reason `INT` rather than as a `TRN`.
- */
+/** How the four filter types (MAPA-219) are taken from the Person Location API's arrival types. */
 class CsraArrivalTypeTest {
 
   @ParameterizedTest
   @CsvSource(
-    "ADM, N, NEW_ADMISSION",
-    "ADM, , NEW_ADMISSION",
-    "ADM, INT, TRANSFER_IN",
-    "ADM, TRNCRT, TRANSFER_IN",
-    "ADM, TRNTAP, TRANSFER_IN",
-    "ADM, S, TRANSFER_IN",
-    "ADM, Z, TRANSFER_IN",
-    "TRN, , TRANSFER_IN",
-    "CRT, , COURT_RETURN",
-    "TAP, , TEMPORARY_ABSENCE_RETURN",
+    "ADMISSION, NEW_ADMISSION",
+    "RETURN, NEW_ADMISSION",
+    "TRANSFER, TRANSFER_IN",
+    "COURT_RETURN, COURT_RETURN",
+    "TAP_RETURN, TEMPORARY_ABSENCE_RETURN",
   )
-  fun `maps a movement to its arrival type`(movementType: String, reasonCode: String?, expected: CsraArrivalType) {
-    assertThat(CsraArrivalType.fromMovement(movementType, reasonCode)).isEqualTo(expected)
+  fun `maps an arrival type`(type: String, expected: CsraArrivalType) {
+    assertThat(CsraArrivalType.fromPersonLocation(type)).isEqualTo(expected)
   }
 
   @Test
-  fun `a transfer from a foreign prison is a new arrival into the estate, not a transfer in`() {
-    assertThat(CsraArrivalType.fromMovement("ADM", "T")).isEqualTo(CsraArrivalType.NEW_ADMISSION)
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = ["REL", "TRNCRT", "UNKNOWN", ""])
-  fun `is not an arrival for any other movement type`(movementType: String) {
-    assertThat(CsraArrivalType.fromMovement(movementType, null)).isNull()
+  fun `does not know any other type`() {
+    assertThat(CsraArrivalType.fromPersonLocation("SOMETHING_NEW")).isNull()
   }
 
   @Test
