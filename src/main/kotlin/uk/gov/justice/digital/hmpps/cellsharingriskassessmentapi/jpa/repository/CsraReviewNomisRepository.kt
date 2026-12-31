@@ -31,4 +31,6 @@ interface CsraReviewNomisRepository : JpaRepository<CsraReviewNomisEntity, UUID>
     """,
   )
   fun findPrisonerNumbersRatedByRejectedReview(): List<String>
+
+  fun deleteByCsraReviewId(csraReviewId: UUID)
 }

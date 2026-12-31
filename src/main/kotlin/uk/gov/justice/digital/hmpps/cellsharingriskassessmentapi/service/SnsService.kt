@@ -101,6 +101,11 @@ enum class CSRADomainEventType(val value: String, val description: String, val a
     "A cell sharing risk assessment has been amended",
     AuditType.CSRA_AMENDED,
   ),
+  CSRA_DELETED(
+    "cell.sharing.risk.assessment.deleted",
+    "A cell sharing risk assessment has been deleted",
+    AuditType.CSRA_DELETED,
+  ),
 }
 
 fun Instant.toOffsetDateFormat(): String = atZone(ZoneId.of("Europe/London")).toOffsetDateTime().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)

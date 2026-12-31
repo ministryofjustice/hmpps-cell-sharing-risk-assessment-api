@@ -1,6 +1,7 @@
 package uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.service
 
 import com.microsoft.applicationinsights.TelemetryClient
+import jakarta.validation.ValidationException
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.data.repository.findByIdOrNull
@@ -18,6 +19,7 @@ import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.repository.
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.jpa.repository.CsraReviewRepository
 import uk.gov.justice.digital.hmpps.cellsharingriskassessmentapi.resource.CsraReviewNotFoundException
 import java.time.Clock
+import java.util.UUID
 
 /**
  * Receives CSRA reviews migrated and synchronised from the legacy NOMIS system (via
@@ -107,5 +109,38 @@ class CsraMigrationSyncService(
       null,
     )
     return SyncResult(csraReviewId = review.id!!, created = created)
+  }
+
+  fun delete(prisonerNumber: String, csraReviewId: String) {
+    val id = UUID.fromString(csraReviewId)
+    val review = csraReviewRepository.findByIdOrNull(id)
+      ?: throw CsraReviewNotFoundException(csraReviewId)
+    if (review.prisonerNumber != prisonerNumber) {
+      throw ValidationException("$csraReviewId does not belong to prisoner $prisonerNumber")
+    }
+    writeSupport.rejectIfNotWritable(review)
+    // NOMIS row first: the database cascades it away with the review, which would make Hibernate's own delete miss.
+    csraReviewNomisRepository.deleteByCsraReviewId(id)
+    csraReviewRepository.delete(review)
+    csraReviewRepository.flush()
+
+    // Recompute the prisoner's current rating and next review date from the remaining reviews.
+    csraCurrentRatingService.refreshFromReviews(prisonerNumber)
+
+    // Announce the change so DPS consumers stay current. Stamped NOMIS so the sync service knows this is
+    // the echo of its own write and must not push it back to NOMIS. Unrated reviews publish nothing.
+    eventPublishAndAuditService.publishEvent(
+      eventType = CSRADomainEventType.CSRA_DELETED,
+      csraReview = review.toDto(),
+      auditData = review.toDto(),
+      source = InformationSource.NOMIS,
+    )
+
+    log.info("Deleted CSRA review {} for {}", csraReviewId, prisonerNumber)
+    telemetryClient.trackEvent(
+      "csra-deleted",
+      mapOf("prisonerNumber" to prisonerNumber, "csraReviewId" to csraReviewId),
+      null,
+    )
   }
 }
